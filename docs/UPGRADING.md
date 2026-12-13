@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.20.2](#to-1202)
 - [To 1.20.1](#to-1201)
 - [To 1.20.0](#to-1200)
 - [To 1.19.0](#to-1190)
@@ -107,6 +108,14 @@
   - [Storage](#storage)
 
 ## Unreleased
+
+## To 1.20.2
+
+From **1.20.1**:
+
+```bash
+composer update nowo-tech/routing-kit-bundle
+```
 
 ## To 1.20.1
 
