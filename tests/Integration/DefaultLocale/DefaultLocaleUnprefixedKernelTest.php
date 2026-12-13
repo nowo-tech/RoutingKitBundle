@@ -118,7 +118,7 @@ final class DefaultLocaleUnprefixedKernelTest extends TestCase
 
         self::assertNotInstanceOf(DefaultLocaleRouter::class, $router);
         self::assertSame('/en/page', $router->generate('app_page', ['_locale' => 'en']));
-        self::assertSame(200, $this->kernel?->handle(Request::create('/en/page'))->getStatusCode());
+        self::assertSame(200, $this->kernel->handle(Request::create('/en/page'))->getStatusCode());
         self::assertFalse($this->container()->getParameter('nowo.routing_kit.default_locale_unprefixed'));
         self::assertFalse($this->container()->has(DefaultLocalePrefixRedirectSubscriber::class));
         self::assertFalse($this->container()->has(DefaultLocaleRouter::class));
