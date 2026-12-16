@@ -122,8 +122,9 @@ composer update nowo-tech/routing-kit-bundle
   `kernel.cache_dir`.
 - Several hosts or pods: install `doctrine/dbal` and `nowo-tech/transaction-doctrine` (^1.10; composer refuses older
   ones), run `php bin/console nowo:routing-kit:storage:copy-to-database --create-tables` **before** setting
-  `storage.backend: doctrine`, deploy, and run it once more. Keep the JSON files until the move is verified;
-  `nowo:routing-kit:storage:copy-to-filesystem` is the way back. Optionally put the version marker in a shared cache
+  `storage.backend: doctrine`, freeze edits while you deploy, and run it once more with `--overwrite` if the files were
+  edited in between. Keep the JSON files until the move is verified; `nowo:routing-kit:storage:copy-to-filesystem
+  --overwrite` (as the web-server user) is the way back. Optionally put the version marker in a shared cache
   pool (`storage.version_marker.adapter: cache`, `cache_pool: cache.redis`). See
   [USAGE.md](USAGE.md#several-hosts-or-pods).
 - Optimistic versions: the JSON rows gain a `version` field on their next save (rows without one are not checked); the

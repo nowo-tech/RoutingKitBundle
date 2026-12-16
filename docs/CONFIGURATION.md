@@ -79,7 +79,7 @@ nowo_routing_kit:
   creates the three tables; without it, run the copy command with `--create-tables`.
 - Copy the existing files with `php bin/console nowo:routing-kit:storage:copy-to-database --create-tables`
   **before** switching `storage.backend` (the command exists with either backend), so no pod ever serves empty
-  tables. It is idempotent; see [USAGE.md](USAGE.md#several-hosts-or-pods) for the order of the switch and the way back.
+  tables. It is idempotent (`--overwrite` replaces rows already copied); see [USAGE.md](USAGE.md#several-hosts-or-pods) for the order of the switch and the way back.
 - Every worker compares the shared version marker at the start of each main request and rebuilds its route table (and
   the compiled routes of its own cache directory, once per version and pod) when it moved, so an edit made on one pod
   is served by every pod on its next request. This holds in FrankenPHP worker mode with the kernel kept alive and no

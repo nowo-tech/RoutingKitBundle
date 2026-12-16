@@ -81,7 +81,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in one transaction, ending with the publication of both version markers on every run. Registered with either
   backend (when the DBAL connection exists), so it runs before the switch; `--create-tables` tolerates another pod
   creating the tables at once.
-- `nowo:routing-kit:storage:copy-to-filesystem`: the way back, database rows into the JSON files (idempotent).
+- `nowo:routing-kit:storage:copy-to-filesystem`: the way back, database rows into the JSON files (idempotent; run it
+  as the web-server user).
+- `--overwrite` on both copy commands: rows the target already has take the source's values (the source wins, the row
+  version is bumped). Without it they are skipped, as before.
 - `RequestScopedVersionMarker`: the markers are read once per main request (one query or cache round trip for the route
   table and the redirects), and a value other than 32 lowercase hex characters reads as "no marker" with a warning.
 - composer `conflict`: `nowo-tech/transaction-doctrine` <1.10, `doctrine/dbal` <3.8.2.

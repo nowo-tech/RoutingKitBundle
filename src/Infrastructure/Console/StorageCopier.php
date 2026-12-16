@@ -9,53 +9,65 @@ use Nowo\RoutingKitBundle\Model\UrlRedirect;
 use Nowo\RoutingKitBundle\Storage\RoutePathStorageInterface;
 use Nowo\RoutingKitBundle\Storage\UrlRedirectStorageInterface;
 
-use function count;
-
 /**
  * Row copy of the two storage commands (since 1.21.0). A row whose id, (route, locale) or source path is already in the
- * target is left as it is, so a second run copies nothing. Rows keep their ids; redirect hit counts are copied; the
- * optimistic version restarts in the target. Stateless.
+ * target is left as it is, so a second run copies nothing; with `--overwrite` it takes the source's values instead (the
+ * source wins, the target id is kept and its version bumped). New rows keep their ids; redirect hit counts are copied;
+ * the optimistic version restarts in the target. Stateless.
  *
  * @internal
  */
 final class StorageCopier
 {
     /**
-     * @return array{int, int} copied, already present
+     * A source row is matched in the target by id, then by (route, locale). Without $overwrite a matched row is left
+     * as it is; with it, the matched row takes the source's values (keeping the target id; the source wins and the
+     * row version is bumped).
+     *
+     * @return array{int, int, int} copied, overwritten, skipped
      */
-    public static function copyPaths(RoutePathStorageInterface $source, RoutePathStorageInterface $target): array
+    public static function copyPaths(RoutePathStorageInterface $source, RoutePathStorageInterface $target, bool $overwrite = false): array
     {
-        $rows   = $source->all();
-        $copied = 0;
-        foreach ($rows as $definition) {
-            if (($definition->id !== null && $target->findById($definition->id) instanceof RoutePathDefinition)
-                || $target->find($definition->routeName, $definition->locale) instanceof RoutePathDefinition) {
-                continue;
+        $copied = $overwritten = $skipped = 0;
+        foreach ($source->all() as $definition) {
+            $existing = ($definition->id !== null ? $target->findById($definition->id) : null)
+                ?? $target->find($definition->routeName, $definition->locale);
+            if (!$existing instanceof RoutePathDefinition) {
+                $target->save($definition->withVersion(null));
+                ++$copied;
+            } elseif ($overwrite && $existing->id !== null) {
+                $target->save($definition->withId($existing->id)->withVersion(null));
+                ++$overwritten;
+            } else {
+                ++$skipped;
             }
-            $target->save($definition->withVersion(null));
-            ++$copied;
         }
 
-        return [$copied, count($rows) - $copied];
+        return [$copied, $overwritten, $skipped];
     }
 
     /**
-     * @return array{int, int} copied, already present
+     * Same rules for URL redirects, matched by id, then by source path.
+     *
+     * @return array{int, int, int} copied, overwritten, skipped
      */
-    public static function copyRedirects(UrlRedirectStorageInterface $source, UrlRedirectStorageInterface $target): array
+    public static function copyRedirects(UrlRedirectStorageInterface $source, UrlRedirectStorageInterface $target, bool $overwrite = false): array
     {
-        $rows   = $source->all();
-        $copied = 0;
-        foreach ($rows as $redirect) {
-            $id = $redirect->getId();
-            if (($id !== null && $target->findById($id) instanceof UrlRedirect)
-                || $target->findBySource($redirect->getSourcePath()) instanceof UrlRedirect) {
-                continue;
+        $copied = $overwritten = $skipped = 0;
+        foreach ($source->all() as $redirect) {
+            $id       = $redirect->getId();
+            $existing = ($id !== null ? $target->findById($id) : null) ?? $target->findBySource($redirect->getSourcePath());
+            if (!$existing instanceof UrlRedirect) {
+                $target->save($redirect->setVersion(null));
+                ++$copied;
+            } elseif ($overwrite && $existing->getId() !== null) {
+                $target->save($redirect->setId($existing->getId())->setVersion(null));
+                ++$overwritten;
+            } else {
+                ++$skipped;
             }
-            $target->save($redirect->setVersion(null));
-            ++$copied;
         }
 
-        return [$copied, count($rows) - $copied];
+        return [$copied, $overwritten, $skipped];
     }
 }

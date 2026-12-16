@@ -26,8 +26,8 @@ use function sprintf;
 /**
  * One-off move to the Doctrine backend (since 1.21.0): copies the route paths and URL redirects of the JSON files into
  * the database tables, in one transaction (all rows or none). Idempotent: a row whose id, (route, locale) or source path
- * is already in the database is left as it is, so running it again copies nothing and changes nothing. Rows keep their
- * ids; hit counts are copied.
+ * is already in the database is left as it is (replaced with `--overwrite`: the files win), so running it again copies
+ * nothing and changes nothing. Rows keep their ids; hit counts are copied.
  *
  * Every run ends by publishing both shared version markers, also when nothing was copied: every worker then rebuilds
  * its routes and redirect map from the database on its next request. `--create-tables` tolerates another pod creating
@@ -56,6 +56,7 @@ final class CopyStorageToDatabaseCommand extends Command
 
     protected function configure(): void
     {
+        $this->addOption('overwrite', null, InputOption::VALUE_NONE, 'Replace the rows the target already has with the source rows (the source wins; the row version is bumped). Without it they are left as they are.');
         $this->addOption('create-tables', null, InputOption::VALUE_NONE, 'Create the missing tables first (hosts with migrations run doctrine:migrations:diff instead).');
     }
 
@@ -68,22 +69,31 @@ final class CopyStorageToDatabaseCommand extends Command
             $io->writeln($created === [] ? 'Tables: all present.' : sprintf('Tables created: %s.', implode(', ', $created)));
         }
 
-        /** @var array{array{int, int}, array{int, int}} $counts */
+        $overwrite = $input->getOption('overwrite') === true;
+        /** @var array{array{int, int, int}, array{int, int, int}} $counts */
         $counts = $this->runner->run(fn (): array => [
-            StorageCopier::copyPaths($this->sourcePaths, $this->targetPaths),
-            StorageCopier::copyRedirects($this->sourceRedirects, $this->targetRedirects),
+            StorageCopier::copyPaths($this->sourcePaths, $this->targetPaths, $overwrite),
+            StorageCopier::copyRedirects($this->sourceRedirects, $this->targetRedirects, $overwrite),
         ]);
-        [[$pathsCopied, $pathsSkipped], [$redirectsCopied, $redirectsSkipped]] = $counts;
-        $io->writeln(sprintf('Route paths: %d copied, %d already in the database.', $pathsCopied, $pathsSkipped));
-        $io->writeln(sprintf('URL redirects: %d copied, %d already in the database.', $redirectsCopied, $redirectsSkipped));
+        [$paths, $redirects] = $counts;
+        $io->writeln(self::line('Route paths', $paths, 'database'));
+        $io->writeln(self::line('URL redirects', $redirects, 'database'));
 
         // After the commit, on every run: workers that served an empty table while the copy ran pick the rows up.
         $this->versionMarker->publish(SharedVersionMarkerInterface::ROUTE_TABLE);
         $this->versionMarker->publish(SharedVersionMarkerInterface::URL_REDIRECTS);
         $io->writeln('Version markers published: every worker reloads the routes and redirects on its next request.');
 
-        $io->success($pathsCopied + $redirectsCopied > 0 ? 'Copied to the database.' : 'Nothing to copy: the database already holds every row.');
+        $io->success($paths[0] + $paths[1] + $redirects[0] + $redirects[1] > 0 ? 'Copied to the database.' : 'Nothing to copy: the database already holds every row.');
 
         return Command::SUCCESS;
+    }
+
+    /**
+     * @param array{int, int, int} $counts copied, overwritten, skipped
+     */
+    public static function line(string $label, array $counts, string $target): string
+    {
+        return sprintf('%s: %d copied, %d overwritten, %d already in the %s.', $label, $counts[0], $counts[1], $counts[2], $target);
     }
 }

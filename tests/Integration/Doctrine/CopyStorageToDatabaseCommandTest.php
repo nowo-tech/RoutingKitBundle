@@ -50,8 +50,8 @@ final class CopyStorageToDatabaseCommandTest extends DatabaseTestCase
         self::assertSame(0, $tester->execute(['--create-tables' => true]));
         $display = $tester->getDisplay();
         self::assertStringContainsString('Tables: all present.', $display);
-        self::assertStringContainsString('Route paths: 1 copied, 1 already in the database.', $display);
-        self::assertStringContainsString('URL redirects: 1 copied, 0 already in the database.', $display);
+        self::assertStringContainsString('Route paths: 1 copied, 0 overwritten, 1 already in the database.', $display);
+        self::assertStringContainsString('URL redirects: 1 copied, 0 overwritten, 0 already in the database.', $display);
         $routeVersion    = $marker->current(SharedVersionMarkerInterface::ROUTE_TABLE);
         $redirectVersion = $marker->current(SharedVersionMarkerInterface::URL_REDIRECTS);
         self::assertNotNull($routeVersion, 'Every worker rebuilds its routes after the copy.');
@@ -67,8 +67,8 @@ final class CopyStorageToDatabaseCommandTest extends DatabaseTestCase
         $before = [$targetPaths->all(), $targetRedirects->all()];
         self::assertSame(0, $tester->execute([]));
         $display = $tester->getDisplay();
-        self::assertStringContainsString('Route paths: 0 copied, 2 already in the database.', $display);
-        self::assertStringContainsString('URL redirects: 0 copied, 1 already in the database.', $display);
+        self::assertStringContainsString('Route paths: 0 copied, 0 overwritten, 2 already in the database.', $display);
+        self::assertStringContainsString('URL redirects: 0 copied, 0 overwritten, 1 already in the database.', $display);
         self::assertStringContainsString('Nothing to copy', $display);
         self::assertEquals($before, [$targetPaths->all(), $targetRedirects->all()], 'A second run changes nothing.');
         self::assertStringContainsString('Version markers published', $display);
@@ -140,13 +140,68 @@ final class CopyStorageToDatabaseCommandTest extends DatabaseTestCase
         $tester        = new CommandTester(new CopyStorageToFilesystemCommand($paths, $redirects, $filePaths, $fileRedirects));
 
         self::assertSame(0, $tester->execute([]));
-        self::assertStringContainsString('Route paths: 1 copied, 0 already in the files.', $tester->getDisplay());
-        self::assertStringContainsString('URL redirects: 1 copied, 0 already in the files.', $tester->getDisplay());
+        self::assertStringContainsString('Route paths: 1 copied, 0 overwritten, 0 already in the files.', $tester->getDisplay());
+        self::assertStringContainsString('URL redirects: 1 copied, 0 overwritten, 0 already in the files.', $tester->getDisplay());
         self::assertSame('/about-us', $filePaths->find('about', 'en')?->path);
         self::assertSame('/about-us', $fileRedirects->findBySource('/old')?->getTargetUrl());
 
         self::assertSame(0, $tester->execute([]));
         self::assertStringContainsString('Nothing to copy: the files already hold every row.', $tester->getDisplay());
         self::assertCount(1, $filePaths->all());
+    }
+
+    /**
+     * ZLJ-v-L-1: a row edited on one side reaches the other only with --overwrite, in both directions.
+     */
+    public function testOverwriteReplacesEditedRowsInBothDirections(): void
+    {
+        $filePaths     = new FilesystemRoutePathStorage($this->baseDir . '/edit.json');
+        $fileRedirects = new FilesystemUrlRedirectStorage($this->baseDir . '/edit-redirects.json');
+        $dbPaths       = new DoctrineRoutePathStorage($this->connection);
+        $dbRedirects   = new DoctrineUrlRedirectStorage($this->connection);
+        $filePaths->save(new RoutePathDefinition('about', 'en', '/about-us'));
+        $fileRedirects->save((new UrlRedirect())->setSourcePath('/old')->setTargetUrl('/about-us'));
+
+        $toDb   = new CommandTester(new CopyStorageToDatabaseCommand($filePaths, $fileRedirects, $dbPaths, $dbRedirects, new RoutingKitSchema(), $this->connection, new DoctrineVersionMarker($this->connection)));
+        $toFile = new CommandTester(new CopyStorageToFilesystemCommand($dbPaths, $dbRedirects, $filePaths, $fileRedirects));
+        self::assertSame(0, $toDb->execute([]));
+
+        // Edited on the files while the pods still served them: skipped without the flag, copied with it.
+        $about = $filePaths->find('about', 'en');
+        self::assertInstanceOf(RoutePathDefinition::class, $about);
+        $filePaths->save(new RoutePathDefinition('about', 'en', '/about-edited', id: $about->id));
+        $old = $fileRedirects->findBySource('/old');
+        self::assertInstanceOf(UrlRedirect::class, $old);
+        $fileRedirects->save($old->setTargetUrl('/about-edited'));
+
+        self::assertSame(0, $toDb->execute([]));
+        self::assertStringContainsString('Route paths: 0 copied, 0 overwritten, 1 already in the database.', $toDb->getDisplay());
+        self::assertSame('/about-us', $dbPaths->find('about', 'en')?->path);
+
+        $before = $dbPaths->find('about', 'en')->version;
+        self::assertSame(0, $toDb->execute(['--overwrite' => true]));
+        self::assertStringContainsString('Route paths: 0 copied, 1 overwritten, 0 already in the database.', $toDb->getDisplay());
+        self::assertStringContainsString('URL redirects: 0 copied, 1 overwritten, 0 already in the database.', $toDb->getDisplay());
+        self::assertSame('/about-edited', $dbPaths->find('about', 'en')->path);
+        self::assertSame('/about-edited', $dbRedirects->findBySource('/old')?->getTargetUrl());
+        self::assertSame((int) $before + 1, $dbPaths->find('about', 'en')->version, 'The source wins and the version is bumped.');
+
+        // Edited on the database: the way back loses it without the flag, keeps it with it.
+        $row = $dbPaths->find('about', 'en');
+        $dbPaths->save(new RoutePathDefinition('about', 'en', '/about-db', id: $row->id, version: $row->version));
+        $redirect = $dbRedirects->findBySource('/old');
+        $dbRedirects->save($redirect->setTargetUrl('/about-db'));
+
+        self::assertSame(0, $toFile->execute([]));
+        self::assertStringContainsString('Nothing to copy: the files already hold every row.', $toFile->getDisplay());
+        self::assertSame('/about-edited', $filePaths->find('about', 'en')?->path);
+
+        self::assertSame(0, $toFile->execute(['--overwrite' => true]));
+        self::assertStringContainsString('Route paths: 0 copied, 1 overwritten, 0 already in the files.', $toFile->getDisplay());
+        self::assertStringContainsString('Copied to the JSON files.', $toFile->getDisplay());
+        self::assertSame('/about-db', $filePaths->find('about', 'en')->path);
+        self::assertSame('/about-db', $fileRedirects->findBySource('/old')?->getTargetUrl());
+        self::assertCount(1, $filePaths->all());
+        self::assertCount(1, $fileRedirects->all());
     }
 }

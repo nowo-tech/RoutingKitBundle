@@ -110,16 +110,20 @@ serves empty tables:
    With doctrine/orm you can create the tables with `doctrine:migrations:diff` / `migrate` instead (the ORM listener
    adds them once the backend is switched; `--create-tables` works at any time and tolerates another pod running it at
    once). The copy runs in one transaction (all rows or none). Rows keep their ids and hit counts. A row whose id,
-   (route, locale) or source path is already in the database is left as it is, so a second run copies nothing. Every
-   run ends by publishing both version markers, also when nothing was copied.
-3. Deploy with `storage.backend: doctrine`, then run the copy once more (it copies the edits made on the files in
-   between and publishes the markers, so every pod reloads from the database).
+   (route, locale) or source path is already in the database is left as it is, so a second run copies nothing; with
+   `--overwrite` it takes the values of the files instead (the files win; the row keeps its id and its version is
+   bumped). Every run ends by publishing both version markers, also when nothing was copied.
+3. Freeze edits (panel and scripts) during the switch. Deploy with `storage.backend: doctrine`. If the files were
+   edited after step 2, run the copy again with `--overwrite` (without it, rows already in the database are skipped,
+   so those edits would be lost); it also publishes the markers, so every pod reloads from the database.
 4. Check the panel and a few public paths. Keep the JSON files until you have verified the move: they are the way back.
 
-The way back: run `php bin/console nowo:routing-kit:storage:copy-to-filesystem` while the backend is still `doctrine`
-(it copies the database rows into `storage.paths_file` and `url_redirects.file`, skipping rows the files already have),
-then deploy with `storage.backend: filesystem`. Both commands are only registered when the configured DBAL connection
-exists.
+The way back: freeze edits, then run `php bin/console nowo:routing-kit:storage:copy-to-filesystem --overwrite` while
+the backend is still `doctrine`, as the web-server user (the JSON files it creates are readable by their owner only).
+It copies the database rows into `storage.paths_file` and `url_redirects.file`; `--overwrite` makes the rows edited on
+the database replace the older ones in the files (without it, rows the files already have are skipped and those edits
+are lost). Then deploy with `storage.backend: filesystem`. A row deleted on one side is not deleted on the other.
+Both commands are only registered when the configured DBAL connection exists.
 
 Concurrent edits: every row has an optimistic `version`. The panel's edit forms carry the version they were rendered
 with; when another request saved or deleted the row in between, the save is refused with
