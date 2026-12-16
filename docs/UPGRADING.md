@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.21.0](#to-1210)
 - [To 1.20.2](#to-1202)
 - [To 1.20.1](#to-1201)
 - [To 1.20.0](#to-1200)
@@ -108,6 +109,30 @@
   - [Storage](#storage)
 
 ## Unreleased
+
+## To 1.21.0
+
+From **1.20.2**:
+
+```bash
+composer update nowo-tech/routing-kit-bundle
+```
+
+- Nothing changes by default: `storage.backend` stays `filesystem` and the version marker stays the file in
+  `kernel.cache_dir`.
+- Several hosts or pods: set `storage.backend: doctrine`, install `doctrine/dbal` and `nowo-tech/transaction-doctrine`
+  (^1.10), create the tables (`doctrine:migrations:diff` with doctrine/orm) and run
+  `php bin/console nowo:routing-kit:storage:copy-to-database` once (idempotent). Optionally put the version marker in a
+  shared cache pool (`storage.version_marker.adapter: cache`, `cache_pool: cache.redis`). See
+  [CONFIGURATION.md](CONFIGURATION.md#several-hosts-or-pods).
+- Optimistic versions: the JSON rows gain a `version` field on their next save (rows without one are not checked); the
+  edit forms carry a hidden `version` field. A stale edit now answers 409 `CONFLICT_001` instead of silently
+  overwriting the newer row. A host form theme that renders fields one by one must render `version` (or
+  `form_rest()`).
+- A host `RoutePathStorageInterface` / `UrlRedirectStorageInterface` may honour the new `version` (refuse with
+  `StaleVersionException` when it is not the stored one); ignoring it keeps the 1.20 behaviour.
+- The first request of each worker after the update may rebuild the compiled routes once (the new
+  `nowo_routing_kit_route_table.applied` file of `kernel.cache_dir` records the version they were built from).
 
 ## To 1.20.2
 

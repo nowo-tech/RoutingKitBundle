@@ -66,6 +66,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `storage.backend: doctrine`: route paths and URL redirects in database tables through Doctrine DBAL
+  (`routing_kit_path`, `routing_kit_redirect`), for several hosts or pods; the JSON files stay the default. Options
+  `storage.doctrine.connection` and `storage.doctrine.table_prefix`; with doctrine/orm the tables appear in
+  `doctrine:migrations:diff`.
+- Shared version marker port `SharedVersionMarkerInterface` with three adapters (`storage.version_marker.adapter`):
+  a file in `kernel.cache_dir` (default), a database row, or a PSR-6 cache pool (`storage.version_marker.cache_pool`).
+  Every worker rebuilds its route table, and once per version the compiled routes of its own cache directory, when the
+  marker moved: an edit made on one pod is served by every pod on its next request, also in FrankenPHP worker mode
+  without the services resetter. The cached redirect map is keyed by the shared redirect version.
+- `nowo:routing-kit:storage:copy-to-database [--create-tables]`: one-off, idempotent copy of the JSON files into the
+  database.
+- Optimistic concurrency (REQ-RUNTIME-003): route paths and redirects carry a `version`; the edit forms send it back and
+  a stale save is refused with `StaleVersionException`, answered 409 `X-Conflict-Code: CONFLICT_001` + `Retry-After`
+  on the admin routes. `RoutePathDefinition::withVersion()`, `UrlRedirect::getVersion()` / `setVersion()`,
+  `UrlRedirectData::$version`.
+- CI: a "Databases" job runs the Doctrine backend tests on MySQL 8.4 (DBAL 3 and 4), MariaDB 11.4 and PostgreSQL 16.
+
+### Changed
+
+- Imports never carry an optimistic version (exports now include it).
+- Dependencies: Symfony 7.4.27 in the lock.
+
 ## [1.20.2] - 2026-12-13
 
 ### Changed

@@ -8,6 +8,7 @@
 - [SeoKitBundle](#seokitbundle)
 - [URL redirects](#url-redirects)
 - [Custom storage / locales](#custom-storage--locales)
+- [Several hosts or pods](#several-hosts-or-pods)
 - [Using it from a DDD / hexagonal application](#using-it-from-a-ddd--hexagonal-application)
 - [Default locale without prefix](#default-locale-without-prefix)
 - [Overriding templates (REQ-TWIG-001)](#overriding-templates-req-twig-001)
@@ -92,6 +93,35 @@ nowo_routing_kit:
 ```
 
 Implement `LocaleProviderInterface` and `RoutePathStorageInterface` (including `replaceAll()` since 1.1.1).
+
+## Several hosts or pods
+
+Since 1.21.0 the route paths and URL redirects can live in the database (`storage.backend: doctrine`, see
+[CONFIGURATION.md](CONFIGURATION.md#several-hosts-or-pods)). To move an existing install:
+
+1. Install `doctrine/dbal` and `nowo-tech/transaction-doctrine`; set `storage.backend: doctrine`.
+2. Create the tables: `php bin/console doctrine:migrations:diff` then `doctrine:migrations:migrate` (with doctrine/orm),
+   or `--create-tables` in the next step.
+3. Copy the files once:
+
+   ```bash
+   php bin/console nowo:routing-kit:storage:copy-to-database [--create-tables]
+   ```
+
+   Rows keep their ids and hit counts. A row whose id, (route, locale) or source path is already in the database is
+   left as it is, so the command can run again (on every deploy, for example): the second run copies nothing. When
+   it copied something, the shared version markers move and every worker rebuilds its routes on its next request.
+4. Remove the JSON files once the database serves the routes.
+
+Concurrent edits: every row has an optimistic `version`. The panel's edit forms carry the version they were rendered
+with; when another request saved or deleted the row in between, the save is refused with
+`Nowo\RoutingKitBundle\Storage\StaleVersionException` and the admin route answers **409** with
+`X-Conflict-Code: CONFLICT_001` and `Retry-After` (reload the row and submit again). Host code does the same by passing
+the version it read: `RoutePathDefinition::withVersion()`, or `UrlRedirectData::$version` to
+`UrlRedirectManagerInterface::save()`. Without a version the save is not checked (imports, scripts).
+
+The shared version marker is a port, `Nowo\RoutingKitBundle\Application\Port\SharedVersionMarkerInterface`
+(`current(name)`, `publish(name)`); a host can alias it to its own adapter.
 
 ## Using it from a DDD / hexagonal application
 

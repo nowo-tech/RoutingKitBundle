@@ -57,6 +57,9 @@ A bundle that is safe under **B** is safe under **A** and under classic mode / P
 | `Routing\DbRouteLoader` (`routing.loader`) | yes | `private bool $loaded` (guard; `reset()`) | ✅ | ✅ (W-03 resolved) |
 | `Routing\RouteCacheInvalidator` | yes | applied route-table version (worker lifetime, by design) | ✅ | ✅ (W-01 resolved) |
 | `EventSubscriber\RouteTableFreshnessSubscriber` | yes | none | ✅ | ✅ |
+| `Infrastructure\Doctrine\DoctrineRoutePathStorage` / `DoctrineUrlRedirectStorage` (1.21.0) | yes | none (`final readonly`; DBAL statements per call, no entity manager, no memo) | ✅ | ✅ |
+| `Infrastructure\VersionMarker\FilesystemVersionMarker` / `DoctrineVersionMarker` / `CacheVersionMarker` (1.21.0) | yes | none (`final readonly`; the marker is read per call) | ✅ | ✅ |
+| `Infrastructure\Console\CopyStorageToDatabaseCommand` (1.21.0) | yes | none | ✅ | ✅ |
 | `Routing\PublicPathResolver` | yes | none | ✅ | ✅ |
 | `Discovery\RoutableControllerDiscovery` | yes | none (re-scans on every call, no cache) | ✅ | ✅ |
 | `Validation\RoutePathValidator` | yes | none | ✅ | ✅ |
@@ -112,7 +115,7 @@ No other findings. The discovery service re-scans `scan_dirs` with Finder and Re
 
 ## Usage recommendations in worker mode
 
-- Panel edits, imports, deletes and "clear cache" are applied by every worker that shares the kernel cache directory on its next main request; no restart is needed. With several hosts, clear the cache or restart workers on each host.
+- Panel edits, imports, deletes and "clear cache" are applied by every worker that shares the kernel cache directory on its next main request; no restart is needed. With several hosts or pods, use a shared version marker (`storage.version_marker.adapter: doctrine` or `cache`, since 1.21.0): every worker of every host compares it on each main request, rebuilds the compiled routes of its own cache directory once per version (under a lock) and resets its router. Proven by `tests/Integration/SharedStorage/RoutePathsSharedStorageTest.php` (two kernels kept alive, no services resetter).
 - If the `router` service is decorated by a class that is neither Symfony's FrameworkBundle `Router` nor `ResetInterface`, the bundle logs a warning and workers must be restarted after path changes.
 - In production, prefer managing paths at deploy time (edit, commit the JSON file, deploy) instead of editing live in the panel.
 - Keep `max_definitions` and the number of locales modest; each main request walks all rows (W-02). Put the storage file on local disk, not on a network volume.

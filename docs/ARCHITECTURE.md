@@ -33,8 +33,9 @@ keep working; type your code against the interfaces.
 
 | Extension point | Default | How to replace it |
 | --- | --- | --- |
-| `Storage\RoutePathStorageInterface` | `FilesystemRoutePathStorage` (JSON file) | `nowo_routing_kit.storage.path_storage: <service id>` |
-| `Storage\UrlRedirectStorageInterface` | `FilesystemUrlRedirectStorage` (JSON file) | `nowo_routing_kit.url_redirects.storage: <service id>`; `save()` / `delete()` must commit before they return |
+| `Storage\RoutePathStorageInterface` | `FilesystemRoutePathStorage` (JSON file); `Infrastructure\Doctrine\DoctrineRoutePathStorage` with `storage.backend: doctrine` (1.21.0) | `nowo_routing_kit.storage.path_storage: <service id>` |
+| `Storage\UrlRedirectStorageInterface` | `FilesystemUrlRedirectStorage` (JSON file); `Infrastructure\Doctrine\DoctrineUrlRedirectStorage` with `storage.backend: doctrine` (1.21.0) | `nowo_routing_kit.url_redirects.storage: <service id>`; `save()` / `delete()` must commit before they return |
+| `Application\Port\SharedVersionMarkerInterface` (1.21.0) | `FilesystemVersionMarker` (file in `kernel.cache_dir`); `DoctrineVersionMarker` / `CacheVersionMarker` in `Infrastructure\VersionMarker` | `storage.version_marker.adapter`, or alias the interface to your adapter |
 | `Locale\LocaleProviderInterface` | `ConfigurableLocaleProvider` | `nowo_routing_kit.locale_provider: <service id>` |
 | `Redirect\LivePathCheckerInterface` | none | implement it (autoconfigured, tag `nowo_routing_kit.live_path_checker`); see [REDIRECTS.md](REDIRECTS.md) |
 | `Security\RoutingKitAccessCheckerInterface` | role gate | `nowo_routing_kit.security.access_checker: <service id>` |
@@ -101,6 +102,9 @@ an audit.
 
 **DDD / hexagonal host.**
 
+- `storage.backend: doctrine` (1.21.0) needs no mapping and no entity: the adapters (`Infrastructure\Doctrine`) run
+  plain DBAL statements on the configured connection and never touch an entity manager, so they fit an XML-mapped or
+  an attribute-mapped host alike.
 - Implement the storage ports in your infrastructure layer (for example over a DBAL table or your own repository)
   and set `storage.path_storage` / `url_redirects.storage`. The ports exchange the bundle's own models; map them to
   your rows in the adapter. Who changed a row is a user identifier string, never a user entity.
