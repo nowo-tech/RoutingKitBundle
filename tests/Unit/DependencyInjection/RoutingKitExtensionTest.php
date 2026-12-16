@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Nowo\RoutingKitBundle\Tests\Unit\DependencyInjection;
 
 use LogicException;
+use Nowo\RoutingKitBundle\Application\Port\SharedVersionMarkerInterface;
 use Nowo\RoutingKitBundle\Concurrency\StorageWriteLedger;
 use Nowo\RoutingKitBundle\Controller\RoutingPanelController;
 use Nowo\RoutingKitBundle\Controller\UrlRedirectPanelController;
@@ -17,6 +18,14 @@ use Nowo\RoutingKitBundle\EventSubscriber\RootRedirectSubscriber;
 use Nowo\RoutingKitBundle\EventSubscriber\RoutePathAuditSubscriber;
 use Nowo\RoutingKitBundle\EventSubscriber\RouteTableFreshnessSubscriber;
 use Nowo\RoutingKitBundle\EventSubscriber\UrlRedirectSubscriber;
+use Nowo\RoutingKitBundle\Infrastructure\Console\CopyStorageToDatabaseCommand;
+use Nowo\RoutingKitBundle\Infrastructure\Doctrine\DoctrineRoutePathStorage;
+use Nowo\RoutingKitBundle\Infrastructure\Doctrine\DoctrineUrlRedirectStorage;
+use Nowo\RoutingKitBundle\Infrastructure\Doctrine\RoutingKitSchema;
+use Nowo\RoutingKitBundle\Infrastructure\Doctrine\RoutingKitSchemaListener;
+use Nowo\RoutingKitBundle\Infrastructure\VersionMarker\CacheVersionMarker;
+use Nowo\RoutingKitBundle\Infrastructure\VersionMarker\DoctrineVersionMarker;
+use Nowo\RoutingKitBundle\Infrastructure\VersionMarker\FilesystemVersionMarker;
 use Nowo\RoutingKitBundle\Locale\ConfigurableLocaleProvider;
 use Nowo\RoutingKitBundle\Locale\LocaleProviderInterface;
 use Nowo\RoutingKitBundle\Model\CanonicalStyle;
@@ -43,6 +52,7 @@ use Nowo\RoutingKitBundle\Twig\RoutingKitTwigExtension;
 use PHPUnit\Framework\TestCase;
 use ReflectionClass;
 use ReflectionProperty;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
 use Symfony\Component\DependencyInjection\ContainerInterface;
@@ -776,6 +786,87 @@ final class RoutingKitExtensionTest extends TestCase
                 return $this->extensionAlias;
             }
         });
+    }
+
+    public function testFilesystemBackendIsTheDefault(): void
+    {
+        $container = $this->createContainer();
+        (new RoutingKitExtension())->load([['url_redirects' => ['enabled' => true]]], $container);
+
+        self::assertSame(FilesystemRoutePathStorage::class, (string) $container->getAlias(RoutePathStorageInterface::class));
+        self::assertSame(FilesystemVersionMarker::class, (string) $container->getAlias(SharedVersionMarkerInterface::class));
+        self::assertSame(['%kernel.cache_dir%'], $container->getDefinition(FilesystemVersionMarker::class)->getArguments());
+        self::assertNull($container->getDefinition(UrlRedirectMatcher::class)->getArgument('$versionMarker'), 'The per-host file keeps the 1.20 redirect cache key.');
+        self::assertFalse($container->hasDefinition(DoctrineRoutePathStorage::class));
+        self::assertFalse($container->hasDefinition(CopyStorageToDatabaseCommand::class));
+        self::assertFalse($container->hasDefinition(RoutingKitSchema::class));
+    }
+
+    public function testDoctrineBackendWiresTheDatabaseStoragesMarkerListenerAndCommand(): void
+    {
+        $container = $this->createContainer();
+        (new RoutingKitExtension())->load([[
+            'storage'       => ['backend' => 'doctrine', 'doctrine' => ['connection' => 'routing', 'table_prefix' => 'app_'], 'lock_timeout' => 2.5],
+            'url_redirects' => ['enabled' => true],
+        ]], $container);
+
+        self::assertSame(DoctrineRoutePathStorage::class, (string) $container->getAlias(RoutePathStorageInterface::class));
+        self::assertSame(DoctrineUrlRedirectStorage::class, (string) $container->getAlias(UrlRedirectStorageInterface::class));
+        self::assertSame(DoctrineVersionMarker::class, (string) $container->getAlias(SharedVersionMarkerInterface::class));
+        self::assertSame('doctrine.dbal.routing_connection', (string) $container->getDefinition(DoctrineRoutePathStorage::class)->getArgument(0));
+        self::assertSame(['app_'], $container->getDefinition(RoutingKitSchema::class)->getArguments());
+        self::assertSame([['event' => 'postGenerateSchema', 'connection' => 'routing']], $container->getDefinition(RoutingKitSchemaListener::class)->getTag('doctrine.event_listener'));
+        self::assertTrue($container->getDefinition(CopyStorageToDatabaseCommand::class)->hasTag('console.command'));
+        self::assertSame(SharedVersionMarkerInterface::class, (string) $container->getDefinition(UrlRedirectMatcher::class)->getArgument('$versionMarker'));
+        $invalidator = $container->getDefinition(RouteCacheInvalidator::class);
+        self::assertSame(SharedVersionMarkerInterface::class, (string) $invalidator->getArgument('$versionMarker'));
+        self::assertSame(2.5, $invalidator->getArgument('$lockTimeout'));
+    }
+
+    public function testHostStorageServicesStillWinOverTheBackend(): void
+    {
+        $container = $this->createContainer();
+        (new RoutingKitExtension())->load([[
+            'storage'       => ['backend' => 'doctrine', 'path_storage' => 'app.paths'],
+            'url_redirects' => ['enabled' => true, 'storage' => 'app.redirects'],
+        ]], $container);
+
+        self::assertSame('app.paths', (string) $container->getAlias(RoutePathStorageInterface::class));
+        self::assertSame('app.redirects', (string) $container->getAlias(UrlRedirectStorageInterface::class));
+    }
+
+    public function testCachePoolMarker(): void
+    {
+        $container = $this->createContainer();
+        (new RoutingKitExtension())->load([['storage' => ['version_marker' => ['adapter' => 'cache', 'cache_pool' => 'cache.redis']]]], $container);
+
+        self::assertSame(CacheVersionMarker::class, (string) $container->getAlias(SharedVersionMarkerInterface::class));
+        self::assertSame('cache.redis', (string) $container->getDefinition(CacheVersionMarker::class)->getArgument(0));
+        self::assertSame(FilesystemRoutePathStorage::class, (string) $container->getAlias(RoutePathStorageInterface::class));
+    }
+
+    public function testDoctrineMarkerWithFileStorage(): void
+    {
+        $container = $this->createContainer();
+        (new RoutingKitExtension())->load([['storage' => ['version_marker' => ['adapter' => 'doctrine']]]], $container);
+
+        self::assertSame(DoctrineVersionMarker::class, (string) $container->getAlias(SharedVersionMarkerInterface::class));
+        self::assertTrue($container->hasDefinition(RoutingKitSchema::class));
+        self::assertFalse($container->hasDefinition(CopyStorageToDatabaseCommand::class));
+    }
+
+    public function testCacheMarkerNeedsAPool(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('storage.version_marker.cache_pool is required');
+        (new RoutingKitExtension())->load([['storage' => ['version_marker' => ['adapter' => 'cache']]]], $this->createContainer());
+    }
+
+    public function testTablePrefixIsValidated(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('table_prefix may only hold');
+        (new RoutingKitExtension())->load([['storage' => ['doctrine' => ['table_prefix' => 'x; DROP']]]], $this->createContainer());
     }
 
     private function createContainer(): ContainerBuilder

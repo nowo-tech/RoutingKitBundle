@@ -191,18 +191,20 @@ final class UrlRedirectPanelController
             'status_code' => $existing?->getStatusCode() ?? 301,
             'enabled'     => $existing?->isEnabled() ?? true,
             'note'        => $existing?->getNote() ?? '',
+            'version'     => $existing?->getVersion() !== null ? (string) $existing->getVersion() : '',
         ]);
         $form->handleRequest($request);
 
         if ($form->isSubmitted() && $form->isValid()) {
             /** @var array<string, mixed> $data */
-            $data   = $form->getData() ?? [];
-            $source = is_string($data['source_path'] ?? null) ? $data['source_path'] : '';
-            $target = is_string($data['target_url'] ?? null) ? $data['target_url'] : '';
-            $status = is_numeric($data['status_code'] ?? null) ? (int) $data['status_code'] : 0;
-            $note   = is_string($data['note'] ?? null) ? $data['note'] : '';
-            $input  = new UrlRedirectData($source, $target, $status, (bool) ($data['enabled'] ?? false), $note);
-            $errors = $manager->validate($input, $existing?->getId());
+            $data    = $form->getData() ?? [];
+            $source  = is_string($data['source_path'] ?? null) ? $data['source_path'] : '';
+            $target  = is_string($data['target_url'] ?? null) ? $data['target_url'] : '';
+            $status  = is_numeric($data['status_code'] ?? null) ? (int) $data['status_code'] : 0;
+            $note    = is_string($data['note'] ?? null) ? $data['note'] : '';
+            $version = $existing instanceof UrlRedirect && is_numeric($data['version'] ?? null) && (int) $data['version'] > 0 ? (int) $data['version'] : null;
+            $input   = new UrlRedirectData($source, $target, $status, (bool) ($data['enabled'] ?? false), $note, $version);
+            $errors  = $manager->validate($input, $existing?->getId());
 
             if ($errors === []) {
                 $saved = null;

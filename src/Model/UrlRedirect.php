@@ -6,6 +6,7 @@ namespace Nowo\RoutingKitBundle\Model;
 
 use DateTimeImmutable;
 use DateTimeInterface;
+use Nowo\RoutingKitBundle\Storage\StaleVersionException;
 use Nowo\RoutingKitBundle\Storage\UrlRedirectStorageInterface;
 use Throwable;
 
@@ -64,6 +65,8 @@ class UrlRedirect
     private ?string $createdBy = null;
 
     private ?string $updatedBy = null;
+
+    private ?int $version = null;
 
     public function __construct(
         private ?string $id = null,
@@ -254,6 +257,23 @@ class UrlRedirect
     }
 
     /**
+     * Optimistic version of the stored row (since 1.21.0): 1 on insert, + 1 on every save; null for a new or a legacy
+     * row. A storage refuses to save a redirect whose version is not the stored one
+     * ({@see StaleVersionException}).
+     */
+    public function getVersion(): ?int
+    {
+        return $this->version;
+    }
+
+    public function setVersion(?int $version): self
+    {
+        $this->version = $version !== null && $version > 0 ? $version : null;
+
+        return $this;
+    }
+
+    /**
      * @return array<string, mixed>
      */
     public function toArray(): array
@@ -271,6 +291,7 @@ class UrlRedirect
             'updated_at'  => $this->updatedAt?->format(DateTimeInterface::ATOM),
             'created_by'  => $this->createdBy,
             'updated_by'  => $this->updatedBy,
+            'version'     => $this->version,
         ];
     }
 
@@ -294,7 +315,8 @@ class UrlRedirect
             ->setCreatedAt(self::date($data['created_at'] ?? null))
             ->setUpdatedAt(self::date($data['updated_at'] ?? null))
             ->setCreatedBy(self::stringOrNull($data['created_by'] ?? null))
-            ->setUpdatedBy(self::stringOrNull($data['updated_by'] ?? null));
+            ->setUpdatedBy(self::stringOrNull($data['updated_by'] ?? null))
+            ->setVersion(is_numeric($data['version'] ?? null) ? (int) $data['version'] : null);
     }
 
     private static function stringOrNull(mixed $value): ?string

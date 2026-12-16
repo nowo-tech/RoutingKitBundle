@@ -8,6 +8,7 @@ use Nowo\RoutingKitBundle\Concurrency\StorageWriteLedger;
 use Nowo\RoutingKitBundle\Model\CanonicalStyle;
 use Nowo\RoutingKitBundle\Model\RoutePathDefinition;
 use Nowo\RoutingKitBundle\Storage\FilesystemRoutePathStorage;
+use Nowo\RoutingKitBundle\Storage\StaleVersionException;
 use Nowo\RoutingKitBundle\Storage\StorageLockTimeoutException;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -52,6 +53,26 @@ final class FilesystemRoutePathStorageTest extends TestCase
 
         $storage->delete($saved->id);
         self::assertCount(0, $storage->all());
+    }
+
+    public function testOptimisticVersionRefusesAStaleSave(): void
+    {
+        $storage = new FilesystemRoutePathStorage($this->file);
+        $row     = $storage->save(new RoutePathDefinition('about', 'en', '/about'));
+        self::assertSame(1, $row->version);
+
+        self::assertSame(2, $storage->save($row->withVersion(1))->version);
+        self::assertSame(3, $storage->save(new RoutePathDefinition('about', 'en', '/blind', id: $row->id))->version, 'No version: no check, still bumped.');
+
+        try {
+            $storage->save(new RoutePathDefinition('about', 'en', '/stale', id: $row->id, version: 2));
+            self::fail('Stale version accepted.');
+        } catch (StaleVersionException $stale) {
+            self::assertSame(3, $stale->storedVersion);
+            self::assertSame(StaleVersionException::MESSAGE, $stale->getMessage());
+        }
+        self::assertSame('/blind', $storage->findById((string) $row->id)?->path);
+        self::assertSame([1], array_map(static fn (RoutePathDefinition $d): ?int => $d->version, $storage->replaceAll([new RoutePathDefinition('x', 'en', '/x', version: 9)])));
     }
 
     public function testRejectsDuplicateRouteLocale(): void

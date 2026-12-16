@@ -40,6 +40,22 @@ final class Configuration implements ConfigurationInterface
     /** 1.x default of web_ui.layout_template (removed template); mapped to null. */
     public const LEGACY_LAYOUT_TEMPLATE = '@NowoRoutingKitBundle/panel/layout.html.twig';
 
+    public const BACKEND_FILESYSTEM = 'filesystem';
+
+    public const BACKEND_DOCTRINE = 'doctrine';
+
+    /** @var list<string> storage.backend values (since 1.21.0) */
+    public const BACKENDS = [self::BACKEND_FILESYSTEM, self::BACKEND_DOCTRINE];
+
+    public const MARKER_FILESYSTEM = 'filesystem';
+
+    public const MARKER_DOCTRINE = 'doctrine';
+
+    public const MARKER_CACHE = 'cache';
+
+    /** @var list<string> storage.version_marker.adapter values (since 1.21.0) */
+    public const MARKER_ADAPTERS = [self::MARKER_FILESYSTEM, self::MARKER_DOCTRINE, self::MARKER_CACHE];
+
     private const DEPRECATION_PACKAGE = 'nowo-tech/routing-kit-bundle';
 
     private const DEPRECATION_VERSION = '1.9';
@@ -115,6 +131,49 @@ final class Configuration implements ConfigurationInterface
                 ->arrayNode('storage')
                     ->addDefaultsIfNotSet()
                     ->children()
+                        ->enumNode('backend')
+                            ->info('Where the route paths and URL redirects are stored (since 1.21.0): "filesystem" = the JSON files (paths_file, url_redirects.file; one host); "doctrine" = database tables through Doctrine DBAL (several hosts or pods). path_storage / url_redirects.storage still win when set.')
+                            ->values(self::BACKENDS)
+                            ->defaultValue(self::BACKEND_FILESYSTEM)
+                        ->end()
+                        ->arrayNode('doctrine')
+                            ->info('storage.backend: doctrine (since 1.21.0).')
+                            ->addDefaultsIfNotSet()
+                            ->children()
+                                ->scalarNode('connection')
+                                    ->info('DBAL connection name (service doctrine.dbal.<name>_connection).')
+                                    ->defaultValue('default')
+                                    ->cannotBeEmpty()
+                                ->end()
+                                ->scalarNode('table_prefix')
+                                    ->info('Prefix of the tables routing_kit_path, routing_kit_redirect and routing_kit_version.')
+                                    ->defaultValue('')
+                                    ->validate()
+                                        ->ifTrue(static fn (mixed $v): bool => !is_string($v) || preg_match('/^[A-Za-z0-9_]{0,32}$/', $v) !== 1)
+                                        ->thenInvalid('storage.doctrine.table_prefix may only hold letters, digits and underscores (at most 32).')
+                                    ->end()
+                                ->end()
+                            ->end()
+                        ->end()
+                        ->arrayNode('version_marker')
+                            ->info('Shared version marker every worker compares on each main request to rebuild its route table / redirect map after an edit made anywhere (since 1.21.0).')
+                            ->addDefaultsIfNotSet()
+                            ->children()
+                                ->enumNode('adapter')
+                                    ->info('"filesystem" = a file in the kernel cache directory (one host); "doctrine" = a row in routing_kit_version (one query per request); "cache" = an item of a PSR-6 pool shared by every host (Redis; no query). null = "doctrine" with storage.backend doctrine, else "filesystem".')
+                                    ->values([null, ...self::MARKER_ADAPTERS])
+                                    ->defaultNull()
+                                ->end()
+                                ->scalarNode('cache_pool')
+                                    ->info('PSR-6 cache pool service id of the "cache" adapter (e.g. cache.redis); it must be shared by every host.')
+                                    ->defaultNull()
+                                ->end()
+                            ->end()
+                            ->validate()
+                                ->ifTrue(static fn (array $v): bool => $v['adapter'] === self::MARKER_CACHE && (!is_string($v['cache_pool']) || $v['cache_pool'] === ''))
+                                ->thenInvalid('storage.version_marker.cache_pool is required with storage.version_marker.adapter "cache".')
+                            ->end()
+                        ->end()
                         ->scalarNode('paths_file')
                             ->defaultValue('%kernel.project_dir%/var/routing_kit/paths.json')
                         ->end()

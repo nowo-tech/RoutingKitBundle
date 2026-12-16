@@ -37,6 +37,8 @@ use const LOCK_SH;
  *
  * Mutations take an exclusive lock on `{paths}.lock` to avoid lost updates; reads take a shared lock
  * so concurrent readers (every worker thread on every request) do not serialize.
+ * Since 1.21.0 every save bumps the row's optimistic `version`; a definition that carries a version other than the
+ * stored one is refused with {@see StaleVersionException} (409 CONFLICT_001 on the admin routes).
  * Every lock wait is bounded by `$lockTimeout` ({@see FileLock}, {@see StorageLockTimeoutException}). flock() does not
  * lock across hosts: see docs/CONCURRENCY.md. Corrupt JSON fails closed (does not wipe the file on the next save).
  */
@@ -108,7 +110,12 @@ final class FilesystemRoutePathStorage implements RoutePathStorageInterface
                 }
             }
 
-            $saved      = $definition->withId($id);
+            $stored = $items[$id] ?? null;
+            if ($definition->version !== null && $stored?->version !== $definition->version) {
+                throw new StaleVersionException($id, $definition->version, $stored?->version);
+            }
+
+            $saved      = $definition->withId($id)->withVersion(($stored->version ?? 0) + 1);
             $items[$id] = $saved;
             $this->persistUnlocked($items);
 
@@ -138,7 +145,7 @@ final class FilesystemRoutePathStorage implements RoutePathStorageInterface
                     throw new RuntimeException(sprintf('A path already exists for route "%s" and locale "%s".', $definition->routeName, $definition->locale));
                 }
                 $seen[$rl]  = true;
-                $saved      = $definition->withId($id);
+                $saved      = $definition->withId($id)->withVersion(1);
                 $items[$id] = $saved;
             }
 

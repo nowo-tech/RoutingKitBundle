@@ -12,6 +12,7 @@ use Nowo\RoutingKitBundle\Model\CanonicalStyle;
 use Nowo\RoutingKitBundle\Model\TrailingSlashStyle;
 use Nowo\RoutingKitBundle\NowoRoutingKitBundle;
 use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 
@@ -90,6 +91,8 @@ final class RoutePathDefinitionType extends AbstractType
             'label'    => 'panel.col.enabled',
             'required' => false,
         ]);
+        // Optimistic version of the edited row (since 1.21.0): a stale submission answers 409 CONFLICT_001.
+        $builder->add('version', HiddenType::class, ['required' => false]);
     }
 
     public function configureOptions(OptionsResolver $resolver): void

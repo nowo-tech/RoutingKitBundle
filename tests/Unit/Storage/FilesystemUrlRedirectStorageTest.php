@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Nowo\RoutingKitBundle\Concurrency\StorageWriteLedger;
 use Nowo\RoutingKitBundle\Model\UrlRedirect;
 use Nowo\RoutingKitBundle\Storage\FilesystemUrlRedirectStorage;
+use Nowo\RoutingKitBundle\Storage\StaleVersionException;
 use Nowo\RoutingKitBundle\Storage\StorageLockTimeoutException;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
@@ -76,6 +77,22 @@ final class FilesystemUrlRedirectStorageTest extends TestCase
         $storage->delete('missing');
         self::assertNull($storage->findBySource('/b'));
         self::assertCount(2, $storage->all());
+    }
+
+    public function testOptimisticVersionRefusesAStaleSave(): void
+    {
+        $storage = new FilesystemUrlRedirectStorage($this->file);
+        $row     = $storage->save((new UrlRedirect())->setSourcePath('/old')->setTargetUrl('/new'));
+        self::assertSame(1, $row->getVersion());
+        $first  = $storage->findById((string) $row->getId());
+        $second = $storage->findById((string) $row->getId());
+        self::assertInstanceOf(UrlRedirect::class, $first);
+        self::assertInstanceOf(UrlRedirect::class, $second);
+
+        self::assertSame(2, $storage->save($first->setTargetUrl('/first'))->getVersion());
+
+        $this->expectException(StaleVersionException::class);
+        $storage->save($second->setTargetUrl('/second'));
     }
 
     public function testRejectsDuplicateSource(): void

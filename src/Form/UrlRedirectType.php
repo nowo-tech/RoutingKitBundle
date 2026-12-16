@@ -11,6 +11,7 @@ use Nowo\RoutingKitBundle\Model\UrlRedirect;
 use Nowo\RoutingKitBundle\NowoRoutingKitBundle;
 use Nowo\RoutingKitBundle\Redirect\UrlRedirectValidator;
 use Symfony\Component\Form\AbstractType;
+use Symfony\Component\Form\Extension\Core\Type\HiddenType;
 use Symfony\Component\Form\FormBuilderInterface;
 use Symfony\Component\OptionsResolver\OptionsResolver;
 
@@ -58,6 +59,8 @@ final class UrlRedirectType extends AbstractType
             'empty_data' => '',
             'attr'       => ['maxlength' => UrlRedirect::NOTE_MAX_LENGTH],
         ]);
+        // Optimistic version of the edited row (since 1.21.0): a stale submission answers 409 CONFLICT_001.
+        $builder->add('version', HiddenType::class, ['required' => false]);
     }
 
     public function configureOptions(OptionsResolver $resolver): void
