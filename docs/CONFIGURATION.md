@@ -11,7 +11,7 @@ Root key: `nowo_routing_kit`.
 | `storage.paths_file` | `%kernel.project_dir%/var/routing_kit/paths.json` | JSON storage path |
 | `storage.backend` | `filesystem` | Since 1.21.0. `filesystem` = the JSON files (`paths_file`, `url_redirects.file`; one host). `doctrine` = database tables through Doctrine DBAL, for several hosts or pods. `path_storage` / `url_redirects.storage` still win when set. See [Several hosts or pods](#several-hosts-or-pods) |
 | `storage.doctrine.connection` | `default` | Since 1.21.0. DBAL connection name (service `doctrine.dbal.<name>_connection`) of the `doctrine` backend and marker |
-| `storage.doctrine.table_prefix` | `''` | Since 1.21.0. Prefix of the tables `routing_kit_path`, `routing_kit_redirect`, `routing_kit_version` (letters, digits, `_`; at most 32) |
+| `storage.doctrine.table_prefix` | `''` | Since 1.21.0. Prefix of the tables `routing_kit_path`, `routing_kit_redirect`, `routing_kit_version` (empty, or a letter or `_` followed by letters, digits or `_`; at most 24 characters) |
 | `storage.version_marker.adapter` | `null` | Since 1.21.0. Shared route-table / redirect version every worker compares on each main request: `filesystem` (a file in `kernel.cache_dir`; one host), `doctrine` (a row of `routing_kit_version`; one query per request), `cache` (an item of a PSR-6 pool shared by every host; no query). `null` = `doctrine` with `storage.backend: doctrine`, else `filesystem` |
 | `storage.version_marker.cache_pool` | `null` | Since 1.21.0. PSR-6 pool service id of the `cache` adapter (e.g. `cache.redis`), required with it; it must be shared by every host |
 | `storage.path_storage` | `null` | Custom `RoutePathStorageInterface` service id (must implement `replaceAll`) |
@@ -77,8 +77,9 @@ nowo_routing_kit:
 
 - Requires `doctrine/dbal` and `nowo-tech/transaction-doctrine` (^1.10). With `doctrine/orm`, `doctrine:migrations:diff`
   creates the three tables; without it, run the copy command with `--create-tables`.
-- Copy the existing files once: `php bin/console nowo:routing-kit:storage:copy-to-database` (idempotent, see
-  [USAGE.md](USAGE.md#several-hosts-or-pods)).
+- Copy the existing files with `php bin/console nowo:routing-kit:storage:copy-to-database --create-tables`
+  **before** switching `storage.backend` (the command exists with either backend), so no pod ever serves empty
+  tables. It is idempotent; see [USAGE.md](USAGE.md#several-hosts-or-pods) for the order of the switch and the way back.
 - Every worker compares the shared version marker at the start of each main request and rebuilds its route table (and
   the compiled routes of its own cache directory, once per version and pod) when it moved, so an edit made on one pod
   is served by every pod on its next request. This holds in FrankenPHP worker mode with the kernel kept alive and no
@@ -86,6 +87,11 @@ nowo_routing_kit:
 - The redirect map cached in `url_redirects.cache_pool` is keyed by the shared `url_redirects` version whenever the
   marker is `doctrine` or `cache`, so a per-host pool (filesystem, APCu) never serves stale redirects either.
 - The `cache` marker must live in a pool every host shares; an evicted item only makes every worker rebuild once.
+- Each main request reads the markers once (one query or one cache round trip for the route table and the redirects
+  together), at its start; sub-requests, the canonical redirects and the redirect map reuse that read.
+- A marker value that is not 32 lowercase hex characters (what the bundle writes) reads as "no marker", with a
+  warning: no rebuild loop, and the redirects stay on.
+- A rebuild that fails (database down) fails that request only; the next request of the same worker tries again.
 
 ### Locales from a parameter or env var
 

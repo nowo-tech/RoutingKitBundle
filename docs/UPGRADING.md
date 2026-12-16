@@ -120,11 +120,12 @@ composer update nowo-tech/routing-kit-bundle
 
 - Nothing changes by default: `storage.backend` stays `filesystem` and the version marker stays the file in
   `kernel.cache_dir`.
-- Several hosts or pods: set `storage.backend: doctrine`, install `doctrine/dbal` and `nowo-tech/transaction-doctrine`
-  (^1.10), create the tables (`doctrine:migrations:diff` with doctrine/orm) and run
-  `php bin/console nowo:routing-kit:storage:copy-to-database` once (idempotent). Optionally put the version marker in a
-  shared cache pool (`storage.version_marker.adapter: cache`, `cache_pool: cache.redis`). See
-  [CONFIGURATION.md](CONFIGURATION.md#several-hosts-or-pods).
+- Several hosts or pods: install `doctrine/dbal` and `nowo-tech/transaction-doctrine` (^1.10; composer refuses older
+  ones), run `php bin/console nowo:routing-kit:storage:copy-to-database --create-tables` **before** setting
+  `storage.backend: doctrine`, deploy, and run it once more. Keep the JSON files until the move is verified;
+  `nowo:routing-kit:storage:copy-to-filesystem` is the way back. Optionally put the version marker in a shared cache
+  pool (`storage.version_marker.adapter: cache`, `cache_pool: cache.redis`). See
+  [USAGE.md](USAGE.md#several-hosts-or-pods).
 - Optimistic versions: the JSON rows gain a `version` field on their next save (rows without one are not checked); the
   edit forms carry a hidden `version` field. A stale edit now answers 409 `CONFLICT_001` instead of silently
   overwriting the newer row. A host form theme that renders fields one by one must render `version` (or
@@ -133,6 +134,9 @@ composer update nowo-tech/routing-kit-bundle
   `StaleVersionException` when it is not the stored one); ignoring it keeps the 1.20 behaviour.
 - The first request of each worker after the update may rebuild the compiled routes once (the new
   `nowo_routing_kit_route_table.applied` file of `kernel.cache_dir` records the version they were built from).
+- A host `SharedVersionMarkerInterface` adapter (the port is new in 1.21.0) implements `currentAll()` too. Marker values
+  must be 32 lowercase hex characters; anything else reads as "no marker".
+- `storage.doctrine.table_prefix` accepts at most 24 characters, starting with a letter or underscore.
 
 ## To 1.20.2
 

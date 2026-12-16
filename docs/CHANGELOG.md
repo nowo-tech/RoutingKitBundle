@@ -77,16 +77,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Every worker rebuilds its route table, and once per version the compiled routes of its own cache directory, when the
   marker moved: an edit made on one pod is served by every pod on its next request, also in FrankenPHP worker mode
   without the services resetter. The cached redirect map is keyed by the shared redirect version.
-- `nowo:routing-kit:storage:copy-to-database [--create-tables]`: one-off, idempotent copy of the JSON files into the
-  database.
+- `nowo:routing-kit:storage:copy-to-database [--create-tables]`: idempotent copy of the JSON files into the database,
+  in one transaction, ending with the publication of both version markers on every run. Registered with either
+  backend (when the DBAL connection exists), so it runs before the switch; `--create-tables` tolerates another pod
+  creating the tables at once.
+- `nowo:routing-kit:storage:copy-to-filesystem`: the way back, database rows into the JSON files (idempotent).
+- `RequestScopedVersionMarker`: the markers are read once per main request (one query or cache round trip for the route
+  table and the redirects), and a value other than 32 lowercase hex characters reads as "no marker" with a warning.
+- composer `conflict`: `nowo-tech/transaction-doctrine` <1.10, `doctrine/dbal` <3.8.2.
 - Optimistic concurrency (REQ-RUNTIME-003): route paths and redirects carry a `version`; the edit forms send it back and
   a stale save is refused with `StaleVersionException`, answered 409 `X-Conflict-Code: CONFLICT_001` + `Retry-After`
   on the admin routes. `RoutePathDefinition::withVersion()`, `UrlRedirect::getVersion()` / `setVersion()`,
   `UrlRedirectData::$version`.
 - CI: a "Databases" job runs the Doctrine backend tests on MySQL 8.4 (DBAL 3 and 4), MariaDB 11.4 and PostgreSQL 16.
 
+### Fixed
+
+- A route rebuild that failed (database down) no longer leaves a kept-alive worker answering 500 until restarted:
+  `DbRouteLoader` can load again after a failed load, and the route-table version is recorded only after the rebuild
+  succeeded, so the next request retries it.
+- Doctrine backend: the redirect map applies the JSON storage rules (normalised source path, 301/302/307/308 only);
+  invalid rows are skipped with a warning.
+- Doctrine version marker: the first publish is one upsert statement (PostgreSQL / SQLite `ON CONFLICT`, MySQL /
+  MariaDB `ON DUPLICATE KEY UPDATE`), so a concurrent first publish never aborts the transaction.
+
 ### Changed
 
+- `storage.doctrine.table_prefix`: at most 24 characters, starting with a letter or underscore.
 - Imports never carry an optimistic version (exports now include it).
 - Dependencies: Symfony 7.4.27 in the lock.
 

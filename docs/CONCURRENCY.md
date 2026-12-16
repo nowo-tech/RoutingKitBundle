@@ -137,7 +137,10 @@ transaction-doctrine's runner (`DoctrineTransactionRunner::forConnection()`). Pe
 | Path / redirect save without a version | unique (route_name, locale) / unique source_path, checked then caught | duplicate: form error, never a conflict |
 | Path import (replace all) | one transaction: delete + inserts | lock conflict: 409 `CONFLICT_001` |
 | Redirect hit | atomic `hits = hits + 1` (the version does not move) | logged, never a 500 |
-| Version marker publish | `UPDATE`, `INSERT` on first use (a concurrent first insert is caught) | lock conflict: TransientStorageFailure |
+| Path / redirect delete | `DELETE … WHERE id = ?`, **not version-checked**: a delete removes the row whatever its version (an edit saved meanwhile is deleted too) | none |
+| Version marker publish | one upsert statement (`ON CONFLICT DO UPDATE` / `ON DUPLICATE KEY UPDATE`; elsewhere UPDATE then INSERT in a savepoint) | lock conflict: TransientStorageFailure |
+| Copy to the database | one transaction for every row; markers published after the commit | lock conflict: the command fails, nothing copied |
+| `--create-tables` | `CREATE TABLE` per missing table; "already exists" from a concurrent run counts as present | none |
 
 Keys (route names, locales, source paths) use a binary collation on MySQL / MariaDB and are re-checked in PHP.
 

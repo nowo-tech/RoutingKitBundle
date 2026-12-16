@@ -54,11 +54,12 @@ A bundle that is safe under **B** is safe under **A** and under classic mode / P
 | Service | Shared | Mutable state | Scenario A | Scenario B |
 |---------|--------|---------------|------------|------------|
 | `Storage\FilesystemRoutePathStorage` | yes | none (`readonly` file path); reads the file on every call | ✅ | ✅ |
-| `Routing\DbRouteLoader` (`routing.loader`) | yes | `private bool $loaded` (guard; `reset()`) | ✅ | ✅ (W-03 resolved) |
+| `Routing\DbRouteLoader` (`routing.loader`) | yes | `private bool $loaded` (guard; `reset()`; cleared again when a load fails, since 1.21.0) | ✅ | ✅ (W-03 resolved) |
 | `Routing\RouteCacheInvalidator` | yes | applied route-table version (worker lifetime, by design) | ✅ | ✅ (W-01 resolved) |
 | `EventSubscriber\RouteTableFreshnessSubscriber` | yes | none | ✅ | ✅ |
 | `Infrastructure\Doctrine\DoctrineRoutePathStorage` / `DoctrineUrlRedirectStorage` (1.21.0) | yes | none (`final readonly`; DBAL statements per call, no entity manager, no memo) | ✅ | ✅ |
 | `Infrastructure\VersionMarker\FilesystemVersionMarker` / `DoctrineVersionMarker` / `CacheVersionMarker` (1.21.0) | yes | none (`final readonly`; the marker is read per call) | ✅ | ✅ |
+| `Infrastructure\VersionMarker\RequestScopedVersionMarker` (1.21.0) | yes | request-scoped memo of the marker read (and of a failed read), set on the main `kernel.request`, emptied on `kernel.terminate` and `reset()`; outside a request every call reads the adapter | ✅ | ✅ |
 | `Infrastructure\Console\CopyStorageToDatabaseCommand` (1.21.0) | yes | none | ✅ | ✅ |
 | `Routing\PublicPathResolver` | yes | none | ✅ | ✅ |
 | `Discovery\RoutableControllerDiscovery` | yes | none (re-scans on every call, no cache) | ✅ | ✅ |

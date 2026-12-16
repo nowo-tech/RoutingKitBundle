@@ -97,31 +97,41 @@ Implement `LocaleProviderInterface` and `RoutePathStorageInterface` (including `
 ## Several hosts or pods
 
 Since 1.21.0 the route paths and URL redirects can live in the database (`storage.backend: doctrine`, see
-[CONFIGURATION.md](CONFIGURATION.md#several-hosts-or-pods)). To move an existing install:
+[CONFIGURATION.md](CONFIGURATION.md#several-hosts-or-pods)). Move an existing install in this order, so no pod ever
+serves empty tables:
 
-1. Install `doctrine/dbal` and `nowo-tech/transaction-doctrine`; set `storage.backend: doctrine`.
-2. Create the tables: `php bin/console doctrine:migrations:diff` then `doctrine:migrations:migrate` (with doctrine/orm),
-   or `--create-tables` in the next step.
-3. Copy the files once:
+1. Install `doctrine/dbal` and `nowo-tech/transaction-doctrine` (^1.10). Keep `storage.backend: filesystem` for now.
+2. Create the tables and copy the files, still on the filesystem backend:
 
    ```bash
-   php bin/console nowo:routing-kit:storage:copy-to-database [--create-tables]
+   php bin/console nowo:routing-kit:storage:copy-to-database --create-tables
    ```
 
-   Rows keep their ids and hit counts. A row whose id, (route, locale) or source path is already in the database is
-   left as it is, so the command can run again (on every deploy, for example): the second run copies nothing. When
-   it copied something, the shared version markers move and every worker rebuilds its routes on its next request.
-4. Remove the JSON files once the database serves the routes.
+   With doctrine/orm you can create the tables with `doctrine:migrations:diff` / `migrate` instead (the ORM listener
+   adds them once the backend is switched; `--create-tables` works at any time and tolerates another pod running it at
+   once). The copy runs in one transaction (all rows or none). Rows keep their ids and hit counts. A row whose id,
+   (route, locale) or source path is already in the database is left as it is, so a second run copies nothing. Every
+   run ends by publishing both version markers, also when nothing was copied.
+3. Deploy with `storage.backend: doctrine`, then run the copy once more (it copies the edits made on the files in
+   between and publishes the markers, so every pod reloads from the database).
+4. Check the panel and a few public paths. Keep the JSON files until you have verified the move: they are the way back.
+
+The way back: run `php bin/console nowo:routing-kit:storage:copy-to-filesystem` while the backend is still `doctrine`
+(it copies the database rows into `storage.paths_file` and `url_redirects.file`, skipping rows the files already have),
+then deploy with `storage.backend: filesystem`. Both commands are only registered when the configured DBAL connection
+exists.
 
 Concurrent edits: every row has an optimistic `version`. The panel's edit forms carry the version they were rendered
 with; when another request saved or deleted the row in between, the save is refused with
 `Nowo\RoutingKitBundle\Storage\StaleVersionException` and the admin route answers **409** with
 `X-Conflict-Code: CONFLICT_001` and `Retry-After` (reload the row and submit again). Host code does the same by passing
 the version it read: `RoutePathDefinition::withVersion()`, or `UrlRedirectData::$version` to
-`UrlRedirectManagerInterface::save()`. Without a version the save is not checked (imports, scripts).
+`UrlRedirectManagerInterface::save()`. Without a version the save is not checked (imports, scripts). Deletes are
+not version-checked: a delete removes the row whatever its version.
 
 The shared version marker is a port, `Nowo\RoutingKitBundle\Application\Port\SharedVersionMarkerInterface`
-(`current(name)`, `publish(name)`); a host can alias it to its own adapter.
+(`current(name)`, `currentAll(names)`, `publish(name)`); a host can alias it to its own adapter. The bundle services
+read it through `RequestScopedVersionMarker` (one read per request, values validated).
 
 ## Using it from a DDD / hexagonal application
 
