@@ -107,6 +107,11 @@ final class FilesystemUrlRedirectStorage implements UrlRedirectStorageInterface
                 $id = 'rd_' . bin2hex(random_bytes(8));
                 $redirect->setId($id);
             }
+            $stored = $items[$id] ?? null;
+            if ($redirect->getVersion() !== null && $stored?->getVersion() !== $redirect->getVersion()) {
+                throw new StaleVersionException($id, $redirect->getVersion(), $stored?->getVersion());
+            }
+            $redirect->setVersion(($stored?->getVersion() ?? 0) + 1);
             $items[$id] = $redirect;
             $this->persistUnlocked($items);
 

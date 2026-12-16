@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.21.0](#to-1210)
 - [To 1.20.2](#to-1202)
 - [To 1.20.1](#to-1201)
 - [To 1.20.0](#to-1200)
@@ -108,6 +109,35 @@
   - [Storage](#storage)
 
 ## Unreleased
+
+## To 1.21.0
+
+From **1.20.2**:
+
+```bash
+composer update nowo-tech/routing-kit-bundle
+```
+
+- Nothing changes by default: `storage.backend` stays `filesystem` and the version marker stays the file in
+  `kernel.cache_dir`.
+- Several hosts or pods: install `doctrine/dbal` and `nowo-tech/transaction-doctrine` (^1.10; composer refuses older
+  ones), run `php bin/console nowo:routing-kit:storage:copy-to-database --create-tables` **before** setting
+  `storage.backend: doctrine`, freeze edits while you deploy, and run it once more with `--overwrite` if the files were
+  edited in between. Keep the JSON files until the move is verified; `nowo:routing-kit:storage:copy-to-filesystem
+  --overwrite` (as the web-server user) is the way back. Optionally put the version marker in a shared cache
+  pool (`storage.version_marker.adapter: cache`, `cache_pool: cache.redis`). See
+  [USAGE.md](USAGE.md#several-hosts-or-pods).
+- Optimistic versions: the JSON rows gain a `version` field on their next save (rows without one are not checked); the
+  edit forms carry a hidden `version` field. A stale edit now answers 409 `CONFLICT_001` instead of silently
+  overwriting the newer row. A host form theme that renders fields one by one must render `version` (or
+  `form_rest()`).
+- A host `RoutePathStorageInterface` / `UrlRedirectStorageInterface` may honour the new `version` (refuse with
+  `StaleVersionException` when it is not the stored one); ignoring it keeps the 1.20 behaviour.
+- The first request of each worker after the update may rebuild the compiled routes once (the new
+  `nowo_routing_kit_route_table.applied` file of `kernel.cache_dir` records the version they were built from).
+- A host `SharedVersionMarkerInterface` adapter (the port is new in 1.21.0) implements `currentAll()` too. Marker values
+  must be 32 lowercase hex characters; anything else reads as "no marker".
+- `storage.doctrine.table_prefix` accepts at most 24 characters, starting with a letter or underscore.
 
 ## To 1.20.2
 

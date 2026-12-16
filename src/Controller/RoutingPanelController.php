@@ -45,6 +45,7 @@ use function array_values;
 use function ceil;
 use function count;
 use function is_array;
+use function is_numeric;
 use function is_string;
 use function json_decode;
 use function max;
@@ -430,6 +431,7 @@ final class RoutingPanelController
                 'alias_mode'      => $definition->aliasMode->value,
                 'enabled'         => $definition->enabled,
                 'controller'      => $definition->controller ?? '',
+                'version'         => $definition->version !== null ? (string) $definition->version : '',
             ];
         }
 
@@ -466,6 +468,7 @@ final class RoutingPanelController
             enabled: (bool) ($data['enabled'] ?? false),
             controller: $controller,
             id: $id,
+            version: $id !== null && is_numeric($data['version'] ?? null) && (int) $data['version'] > 0 ? (int) $data['version'] : null,
         );
     }
 

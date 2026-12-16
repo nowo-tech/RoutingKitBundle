@@ -66,6 +66,10 @@ final readonly class UrlRedirectManager implements UrlRedirectManagerInterface
             ->setNote($data->note)
             ->setUpdatedAt($now)
             ->setUpdatedBy($actorId);
+        if ($existing instanceof UrlRedirect && $data->version !== null) {
+            // The version the caller read (e.g. when the edit form was rendered), not the one just loaded.
+            $redirect->setVersion($data->version);
+        }
 
         $saved = $this->storage->save($redirect);
         $this->matcher?->invalidate();

@@ -13,6 +13,7 @@ use Symfony\Component\Config\Loader\Loader;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 use Symfony\Contracts\Service\ResetInterface;
+use Throwable;
 
 use function implode;
 use function is_array;
@@ -62,6 +63,18 @@ final class DbRouteLoader extends Loader implements ResetInterface
         }
         $this->loaded = true;
 
+        try {
+            return $this->buildCollection();
+        } catch (Throwable $failure) {
+            // A failed load (database down…) must not block the next one: a kept-alive worker retries on its next request.
+            $this->loaded = false;
+
+            throw $failure;
+        }
+    }
+
+    private function buildCollection(): RouteCollection
+    {
         $collection    = new RouteCollection();
         $defaultLocale = $this->locales->getDefaultLocale();
 

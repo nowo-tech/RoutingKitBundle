@@ -31,7 +31,7 @@ This bundle is **FrankenPHP worker mode friendly**.
 
 ## Features
 
-- **Storage** — One row per `(routeName, locale)`; filesystem JSON by default; swap via `RoutePathStorageInterface`.
+- **Storage** — One row per `(routeName, locale)`; filesystem JSON by default; database tables through Doctrine DBAL with `storage.backend: doctrine` (several hosts or pods, shared version marker, idempotent copy command; see [docs/CONFIGURATION.md](docs/CONFIGURATION.md#several-hosts-or-pods)); swap via `RoutePathStorageInterface`.
 - **Locales** — YAML `default_locale` + `locales`, or a custom `LocaleProviderInterface`.
 - **Canonical definition** — Paths stored without `{_locale}`; the loader always builds `/{_locale}/…`.
 - **Styles** — `canonical_style`, trailing slash, alias mode (`redirect` / `alias`).

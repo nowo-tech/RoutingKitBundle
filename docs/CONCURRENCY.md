@@ -123,9 +123,26 @@ Such a store owns its own concurrency. To get the same answers:
   mount options), SMB/CIFS, many FUSE mounts, and object-storage mounts. `rename()` may also not be atomic there.
 - **Several workers or containers on one host,** sharing a local volume, are safe.
 
-On more than one server, use a host storage backed by your database (`storage.path_storage`,
-`url_redirects.storage`), or keep the JSON files on a single writer. The route-table freshness marker
-(`RouteCacheInvalidator`) is a file too: put `kernel.cache_dir` on shared storage, or deploy the change to every node.
+On more than one server, use the Doctrine backend (`storage.backend: doctrine`, since 1.21.0) or a host storage
+backed by your database (`storage.path_storage`, `url_redirects.storage`), and a shared version marker
+(`storage.version_marker.adapter: doctrine` or `cache`). The default marker is a file in `kernel.cache_dir`, which only
+reaches the workers of one host.
+
+The Doctrine backend never touches the host's entity manager: plain DBAL statements, every write in one transaction of
+transaction-doctrine's runner (`DoctrineTransactionRunner::forConnection()`). Per write:
+
+| Write | Control | Conflict answer |
+| --- | --- | --- |
+| Path / redirect save with a version | conditional `UPDATE … WHERE id = ? AND version = ?` | stale: `StaleVersionException`, 409 `CONFLICT_001` |
+| Path / redirect save without a version | unique (route_name, locale) / unique source_path, checked then caught | duplicate: form error, never a conflict |
+| Path import (replace all) | one transaction: delete + inserts | lock conflict: 409 `CONFLICT_001` |
+| Redirect hit | atomic `hits = hits + 1` (the version does not move) | logged, never a 500 |
+| Path / redirect delete | `DELETE … WHERE id = ?`, **not version-checked**: a delete removes the row whatever its version (an edit saved meanwhile is deleted too) | none |
+| Version marker publish | one upsert statement (`ON CONFLICT DO UPDATE` / `ON DUPLICATE KEY UPDATE`; elsewhere UPDATE then INSERT in a savepoint) | lock conflict: TransientStorageFailure |
+| Copy to the database | one transaction for every row; markers published after the commit | lock conflict: the command fails, nothing copied |
+| `--create-tables` | `CREATE TABLE` per missing table; "already exists" from a concurrent run counts as present | none |
+
+Keys (route names, locales, source paths) use a binary collation on MySQL / MariaDB and are re-checked in PHP.
 
 ## Worker mode
 
@@ -178,3 +195,12 @@ FrankenPHP worker mode with kernel reset off is covered:
   refusals and I/O errors left alone, transaction-doctrine's mark, and a cyclic exception chain.
 - `tests/Integration/Redirect/UrlRedirectPanelRaceKernelTest.php`: two operators race for the same source path, and the
   loser gets a field error, not a 500.
+- `tests/Integration/SharedStorage/RoutePathsSharedStorageTest.php` (since 1.21.0): two kernels with their own cache
+  directories share the Doctrine backend, each kept alive without the services resetter:
+  - `testEditIsVisibleToAnotherKernel`: a panel edit on one kernel is served by the other on its next request;
+  - `testRedirectIsVisibleToAnotherKernel`: a redirect created on one kernel is applied by the other;
+  - `testStaleEditAnswersConflict`: two editors of the same path (and redirect) on two kernels; the second save
+    answers 409 `CONFLICT_001` + `Retry-After` and the first edit stands.
+- `tests/Integration/Doctrine/*`: the Doctrine storages, version marker and copy command
+  (`CopyStorageToDatabaseCommandTest::testCopyIsIdempotent`); the "Databases" CI job runs them on MySQL 8.4 (DBAL 3
+  and 4), MariaDB 11.4 and PostgreSQL 16.

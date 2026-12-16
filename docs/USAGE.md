@@ -8,6 +8,7 @@
 - [SeoKitBundle](#seokitbundle)
 - [URL redirects](#url-redirects)
 - [Custom storage / locales](#custom-storage--locales)
+- [Several hosts or pods](#several-hosts-or-pods)
 - [Using it from a DDD / hexagonal application](#using-it-from-a-ddd--hexagonal-application)
 - [Default locale without prefix](#default-locale-without-prefix)
 - [Overriding templates (REQ-TWIG-001)](#overriding-templates-req-twig-001)
@@ -92,6 +93,49 @@ nowo_routing_kit:
 ```
 
 Implement `LocaleProviderInterface` and `RoutePathStorageInterface` (including `replaceAll()` since 1.1.1).
+
+## Several hosts or pods
+
+Since 1.21.0 the route paths and URL redirects can live in the database (`storage.backend: doctrine`, see
+[CONFIGURATION.md](CONFIGURATION.md#several-hosts-or-pods)). Move an existing install in this order, so no pod ever
+serves empty tables:
+
+1. Install `doctrine/dbal` and `nowo-tech/transaction-doctrine` (^1.10). Keep `storage.backend: filesystem` for now.
+2. Create the tables and copy the files, still on the filesystem backend:
+
+   ```bash
+   php bin/console nowo:routing-kit:storage:copy-to-database --create-tables
+   ```
+
+   With doctrine/orm you can create the tables with `doctrine:migrations:diff` / `migrate` instead (the ORM listener
+   adds them once the backend is switched; `--create-tables` works at any time and tolerates another pod running it at
+   once). The copy runs in one transaction (all rows or none). Rows keep their ids and hit counts. A row whose id,
+   (route, locale) or source path is already in the database is left as it is, so a second run copies nothing; with
+   `--overwrite` it takes the values of the files instead (the files win; the row keeps its id and its version is
+   bumped). Every run ends by publishing both version markers, also when nothing was copied.
+3. Freeze edits (panel and scripts) during the switch. Deploy with `storage.backend: doctrine`. If the files were
+   edited after step 2, run the copy again with `--overwrite` (without it, rows already in the database are skipped,
+   so those edits would be lost); it also publishes the markers, so every pod reloads from the database.
+4. Check the panel and a few public paths. Keep the JSON files until you have verified the move: they are the way back.
+
+The way back: freeze edits, then run `php bin/console nowo:routing-kit:storage:copy-to-filesystem --overwrite` while
+the backend is still `doctrine`, as the web-server user (the JSON files it creates are readable by their owner only).
+It copies the database rows into `storage.paths_file` and `url_redirects.file`; `--overwrite` makes the rows edited on
+the database replace the older ones in the files (without it, rows the files already have are skipped and those edits
+are lost). Then deploy with `storage.backend: filesystem`. A row deleted on one side is not deleted on the other.
+Both commands are only registered when the configured DBAL connection exists.
+
+Concurrent edits: every row has an optimistic `version`. The panel's edit forms carry the version they were rendered
+with; when another request saved or deleted the row in between, the save is refused with
+`Nowo\RoutingKitBundle\Storage\StaleVersionException` and the admin route answers **409** with
+`X-Conflict-Code: CONFLICT_001` and `Retry-After` (reload the row and submit again). Host code does the same by passing
+the version it read: `RoutePathDefinition::withVersion()`, or `UrlRedirectData::$version` to
+`UrlRedirectManagerInterface::save()`. Without a version the save is not checked (imports, scripts). Deletes are
+not version-checked: a delete removes the row whatever its version.
+
+The shared version marker is a port, `Nowo\RoutingKitBundle\Application\Port\SharedVersionMarkerInterface`
+(`current(name)`, `currentAll(names)`, `publish(name)`); a host can alias it to its own adapter. The bundle services
+read it through `RequestScopedVersionMarker` (one read per request, values validated).
 
 ## Using it from a DDD / hexagonal application
 

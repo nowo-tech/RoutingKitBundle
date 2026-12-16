@@ -52,9 +52,12 @@
         "twig/string-extra": "^3.12"
     },
     "require-dev": {
+        "doctrine/dbal": "^3.8.2 || ^4.0",
+        "doctrine/orm": "^3.0",
         "friendsofphp/php-cs-fixer": "^3.0",
         "igor-php/igor-php": "^0.10.1 || ^0.11.0 || ^0.12.0",
         "nowo-tech/phpstan-frankenphp": "^1.0",
+        "nowo-tech/transaction-doctrine": "^1.10",
         "phpstan/extension-installer": "^1.4",
         "phpstan/phpstan": "^2.3.1",
         "phpstan/phpstan-phpunit": "^2.0",
@@ -62,6 +65,8 @@
         "phpunit/phpunit": "^11.0",
         "rector/rector": "^2.0",
         "symfony/asset": "^7.4 || ^8.0",
+        "symfony/cache": "^7.4 || ^8.0",
+        "symfony/console": "^7.4 || ^8.0",
         "symfony/framework-bundle": "^7.4 || ^8.0",
         "symfony/messenger": "^7.4 || ^8.0",
         "symfony/process": "^7.4 || ^8.0",
@@ -69,12 +74,18 @@
         "twig/twig": "^3.12",
         "vincentlanglet/twig-cs-fixer": "^4.1"
     },
+    "conflict": {
+        "doctrine/dbal": "<3.8.2",
+        "nowo-tech/transaction-doctrine": "<1.10"
+    },
     "suggest": {
         "symfony/twig-bundle": "Required to render the routing CRUD panel",
         "symfony/translation": "Required for |trans in panel templates",
         "symfony/security-bundle": "Recommended: firewall + ROLE_ADMIN for /_routing",
         "nowo-tech/seo-kit-bundle": "Bridge: RoutingKit paths feed SeoKit canonical/hreflang (requires SeoPathBuilderInterface)",
-        "doctrine/orm": "Implement RoutePathStorageInterface against Doctrine entities",
+        "doctrine/dbal": "storage.backend: doctrine (route paths, URL redirects and the version marker in the database; several hosts or pods)",
+        "nowo-tech/transaction-doctrine": "Required by storage.backend: doctrine (^1.10): the write transactions of the Doctrine storages",
+        "doctrine/orm": "With storage.backend: doctrine, adds the RoutingKit tables to doctrine:migrations:diff (postGenerateSchema listener)",
         "symfony/asset": "Required for the nowo_routing_kit named asset package (panel CSS via assets:install)",
         "symfony/messenger": "Async hit counting for operator URL redirects (url_redirects.hits.message_bus)"
     },

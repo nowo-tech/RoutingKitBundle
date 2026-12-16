@@ -18,6 +18,10 @@ services:
             - '../../Redirect/UrlRedirectData.php'
             - '../../Redirect/InvalidUrlRedirectException.php'
             - '../../Storage/StorageLockTimeoutException.php'
+            - '../../Storage/StaleVersionException.php'
+            # Ports and adapters (since 1.21.0): registered by the extension for the configured backend / marker.
+            - '../../Application/'
+            - '../../Infrastructure/'
             - '../../Storage/FileLock.php'
             - '../../NowoRoutingKitBundle.php'
             # default_locale_unprefixed (opt-in): registered by the extension only when enabled.

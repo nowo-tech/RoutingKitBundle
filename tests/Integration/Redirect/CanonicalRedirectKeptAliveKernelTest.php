@@ -17,10 +17,12 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Symfony\Component\HttpKernel\TerminableInterface;
 
+use function bin2hex;
 use function file_put_contents;
 use function gc_collect_cycles;
 use function memory_get_usage;
 use function mkdir;
+use function random_bytes;
 use function sys_get_temp_dir;
 use function uniqid;
 
@@ -75,7 +77,7 @@ final class CanonicalRedirectKeptAliveKernelTest extends TestCase
             if ($i === self::EDIT_AT) {
                 // Another worker disables the English path: shared storage + shared route-table version only.
                 $storage->save(new RoutePathDefinition('contact', 'en', '/contact', CanonicalStyle::WithoutPrefix, aliasMode: AliasMode::Redirect, enabled: false, id: $english->id));
-                file_put_contents($versionFile, "edited-by-worker-b\n");
+                file_put_contents($versionFile, bin2hex(random_bytes(16)) . "\n");
             }
 
             $englishTurn = $i % 2 === 0;

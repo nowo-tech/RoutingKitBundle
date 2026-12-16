@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Nowo\RoutingKitBundle\Tests\Unit\Redirect;
 
 use ArrayObject;
+use Nowo\RoutingKitBundle\Application\Port\SharedVersionMarkerInterface;
+use Nowo\RoutingKitBundle\Infrastructure\VersionMarker\FilesystemVersionMarker;
 use Nowo\RoutingKitBundle\Redirect\Message\RecordRedirectHit;
 use Nowo\RoutingKitBundle\Redirect\UrlRedirectMatcher;
 use Nowo\RoutingKitBundle\Storage\UrlRedirectStorageInterface;
@@ -34,6 +36,49 @@ final class UrlRedirectMatcherTest extends TestCase
         self::assertNotNull($matcher->match('/old'), 'Reloaded from the cache pool, not the storage.');
         $matcher->recordHit('/old/');
         $matcher->flushHits();
+    }
+
+    public function testSharedVersionKeysTheCachedMapSoAnotherHostFollows(): void
+    {
+        $marker  = new FilesystemVersionMarker(sys_get_temp_dir() . '/rk_matcher_marker_' . uniqid('', true));
+        $storage = $this->createMock(UrlRedirectStorageInterface::class);
+        $rows    = ['/old' => ['target' => '/new', 'status' => 301]];
+        $storage->method('enabledMap')->willReturnCallback(static function () use (&$rows): array {
+            return $rows;
+        });
+        // Two hosts, each with its own (not shared) cache pool, one shared marker.
+        $hostA = new UrlRedirectMatcher($storage, new ArrayAdapter(), versionMarker: $marker);
+        $hostB = new UrlRedirectMatcher($storage, new ArrayAdapter(), versionMarker: $marker);
+        self::assertSame('/new', $hostB->match('/old')['target'] ?? null);
+
+        $rows = ['/old' => ['target' => '/newer', 'status' => 302]];
+        $hostA->invalidate();
+        $hostB->reset();
+
+        self::assertSame('/newer', $hostB->match('/old')['target'] ?? null, 'Host B reads the rows host A changed on its next request.');
+        self::assertNotNull($marker->current(SharedVersionMarkerInterface::URL_REDIRECTS));
+    }
+
+    public function testMarkerFailuresDegradeToDirectReads(): void
+    {
+        $marker = $this->createMock(SharedVersionMarkerInterface::class);
+        $marker->method('current')->willThrowException(new RuntimeException('redis down'));
+        $marker->method('publish')->willThrowException(new RuntimeException('redis down'));
+        $storage = $this->createMock(UrlRedirectStorageInterface::class);
+        $storage->expects(self::exactly(2))->method('enabledMap')->willReturn(['/old' => ['target' => '/new', 'status' => 301]]);
+        $logger   = $this->createMock(LoggerInterface::class);
+        $warnings = [];
+        $logger->method('warning')->willReturnCallback(static function (string $message) use (&$warnings): void {
+            $warnings[] = $message;
+        });
+        $matcher = new UrlRedirectMatcher($storage, new ArrayAdapter(), $logger, versionMarker: $marker);
+
+        self::assertNotNull($matcher->match('/old'), 'Marker unreadable: the storage is read directly, no cache.');
+        $matcher->invalidate();
+        self::assertNotNull($matcher->match('/old'));
+
+        self::assertContains('Redirect version unavailable: {message}', $warnings);
+        self::assertContains('Redirect version not published: {message}', $warnings);
     }
 
     public function testHitsWithoutABusAreWrittenOnFlushNotDuringTheRequest(): void

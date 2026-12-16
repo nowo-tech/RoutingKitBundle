@@ -82,7 +82,8 @@ final class RoutePathManager implements RoutePathManagerInterface
     {
         $prepared = [];
         foreach ($definitions as $definition) {
-            $prepared[] = $this->prepareDefinition($definition);
+            // An import replaces or merges rows: it never carries an edit's optimistic version (exports include it).
+            $prepared[] = $this->prepareDefinition($definition->withVersion(null));
         }
 
         if ($replaceAll) {
