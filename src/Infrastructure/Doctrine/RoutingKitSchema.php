@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Nowo\RoutingKitBundle\Infrastructure\Doctrine;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception\TableExistsException;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Platforms\AbstractPlatform;
 use Doctrine\DBAL\Schema\Schema;
 use Doctrine\DBAL\Types\Types;
@@ -106,7 +108,8 @@ final readonly class RoutingKitSchema
     }
 
     /**
-     * Creates the tables that do not exist yet on that connection (the copy command's `--create-tables`, tests).
+     * Creates the tables that do not exist yet on that connection (the copy command's `--create-tables`, tests). A table
+     * another process created in the meantime counts as present, not as an error.
      * Hosts with migrations get them from `doctrine:migrations:diff` instead ({@see RoutingKitSchemaListener}).
      *
      * @return list<string> the tables created
@@ -123,8 +126,17 @@ final readonly class RoutingKitSchema
             if ($manager->tablesExist([$name])) {
                 continue;
             }
-            foreach ($platform->getCreateTableSQL($schema->getTable($name)) as $statement) {
-                $connection->executeStatement($statement);
+            try {
+                foreach ($platform->getCreateTableSQL($schema->getTable($name)) as $statement) {
+                    $connection->executeStatement($statement);
+                }
+            } catch (TableExistsException|UniqueConstraintViolationException $failure) {
+                // Another pod ran --create-tables at the same time (PostgreSQL reports a duplicate pg_type row).
+                if (!$connection->createSchemaManager()->tablesExist([$name])) {
+                    throw $failure; // @codeCoverageIgnore
+                }
+
+                continue;
             }
             $created[] = $name;
         }

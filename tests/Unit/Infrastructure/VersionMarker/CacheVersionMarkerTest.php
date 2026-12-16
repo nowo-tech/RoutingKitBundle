@@ -26,6 +26,10 @@ final class CacheVersionMarkerTest extends TestCase
         self::assertSame($version, $hostB->current(SharedVersionMarkerInterface::ROUTE_TABLE));
         self::assertNull($hostB->current(SharedVersionMarkerInterface::URL_REDIRECTS));
         self::assertTrue($pool->hasItem(CacheVersionMarker::KEY_PREFIX . 'route_table'));
+        self::assertSame(
+            [SharedVersionMarkerInterface::ROUTE_TABLE => $version, SharedVersionMarkerInterface::URL_REDIRECTS => null],
+            $hostB->currentAll([SharedVersionMarkerInterface::ROUTE_TABLE, SharedVersionMarkerInterface::URL_REDIRECTS]),
+        );
     }
 
     public function testPoolRefusingTheWriteFails(): void

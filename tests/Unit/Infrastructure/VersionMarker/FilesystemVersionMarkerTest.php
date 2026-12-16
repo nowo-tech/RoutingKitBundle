@@ -39,6 +39,10 @@ final class FilesystemVersionMarkerTest extends TestCase
 
         self::assertSame($routes, $marker->current(SharedVersionMarkerInterface::ROUTE_TABLE));
         self::assertSame($redirects, $marker->current(SharedVersionMarkerInterface::URL_REDIRECTS));
+        self::assertSame(
+            [SharedVersionMarkerInterface::ROUTE_TABLE => $routes, SharedVersionMarkerInterface::URL_REDIRECTS => $redirects],
+            $marker->currentAll([SharedVersionMarkerInterface::ROUTE_TABLE, SharedVersionMarkerInterface::URL_REDIRECTS]),
+        );
         self::assertNotSame($routes, $marker->publish(SharedVersionMarkerInterface::ROUTE_TABLE));
         self::assertSame($this->dir . '/nested/nowo_routing_kit_route_table.version', $marker->file(SharedVersionMarkerInterface::ROUTE_TABLE));
     }

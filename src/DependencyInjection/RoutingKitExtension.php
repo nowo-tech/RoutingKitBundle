@@ -11,6 +11,7 @@ use Nowo\RoutingKitBundle\Application\Port\SharedVersionMarkerInterface;
 use Nowo\RoutingKitBundle\Concurrency\StorageWriteLedger;
 use Nowo\RoutingKitBundle\Controller\RoutingPanelController;
 use Nowo\RoutingKitBundle\Controller\UrlRedirectPanelController;
+use Nowo\RoutingKitBundle\DependencyInjection\Compiler\CopyCommandsPass;
 use Nowo\RoutingKitBundle\Discovery\RoutableControllerDiscovery;
 use Nowo\RoutingKitBundle\EventSubscriber\CanonicalRedirectSubscriber;
 use Nowo\RoutingKitBundle\EventSubscriber\ConcurrencyConflictSubscriber;
@@ -20,6 +21,7 @@ use Nowo\RoutingKitBundle\EventSubscriber\RoutePathAuditSubscriber;
 use Nowo\RoutingKitBundle\EventSubscriber\RouteTableFreshnessSubscriber;
 use Nowo\RoutingKitBundle\EventSubscriber\UrlRedirectSubscriber;
 use Nowo\RoutingKitBundle\Infrastructure\Console\CopyStorageToDatabaseCommand;
+use Nowo\RoutingKitBundle\Infrastructure\Console\CopyStorageToFilesystemCommand;
 use Nowo\RoutingKitBundle\Infrastructure\Doctrine\DoctrineRoutePathStorage;
 use Nowo\RoutingKitBundle\Infrastructure\Doctrine\DoctrineUrlRedirectStorage;
 use Nowo\RoutingKitBundle\Infrastructure\Doctrine\RoutingKitSchema;
@@ -27,6 +29,7 @@ use Nowo\RoutingKitBundle\Infrastructure\Doctrine\RoutingKitSchemaListener;
 use Nowo\RoutingKitBundle\Infrastructure\VersionMarker\CacheVersionMarker;
 use Nowo\RoutingKitBundle\Infrastructure\VersionMarker\DoctrineVersionMarker;
 use Nowo\RoutingKitBundle\Infrastructure\VersionMarker\FilesystemVersionMarker;
+use Nowo\RoutingKitBundle\Infrastructure\VersionMarker\RequestScopedVersionMarker;
 use Nowo\RoutingKitBundle\Locale\ConfigurableLocaleProvider;
 use Nowo\RoutingKitBundle\Locale\ConfiguredLocales;
 use Nowo\RoutingKitBundle\Locale\LocaleProviderInterface;
@@ -58,6 +61,7 @@ use Nowo\RoutingKitBundle\Storage\RoutePathStorageInterface;
 use Nowo\RoutingKitBundle\Storage\UrlRedirectStorageInterface;
 use Nowo\RoutingKitBundle\Twig\RoutingKitTwigExtension;
 use Nowo\RoutingKitBundle\Validation\RoutePathValidator;
+use Nowo\TransactionDoctrine\DoctrineTransactionRunner;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Asset\Package;
 use Symfony\Component\Config\FileLocator;
@@ -426,6 +430,8 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
                 $this->connectionReference($config),
                 new Reference(RoutingKitSchema::class),
                 new Reference(StorageWriteLedger::class),
+                null,
+                new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
             ]));
         }
         $storage = $redirects['storage'];
@@ -524,6 +530,8 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
                 $this->connectionReference($config),
                 new Reference(RoutingKitSchema::class),
                 new Reference(StorageWriteLedger::class),
+                null,
+                new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
             ]));
         }
 
@@ -587,30 +595,54 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
             default                        => new Definition(FilesystemVersionMarker::class, ['%kernel.cache_dir%']),
         };
         $container->setDefinition($definition->getClass() ?? FilesystemVersionMarker::class, $definition);
-        $container->setAlias(SharedVersionMarkerInterface::class, $definition->getClass() ?? FilesystemVersionMarker::class)->setPublic(false);
+        // Read once per request, validated (spec 298): every bundle service goes through the request-scoped decorator.
+        $container->setDefinition(RequestScopedVersionMarker::class, (new Definition(RequestScopedVersionMarker::class, [
+            new Reference($definition->getClass() ?? FilesystemVersionMarker::class),
+            new Reference('logger', ContainerInterface::NULL_ON_INVALID_REFERENCE),
+        ]))
+            ->addTag('kernel.event_subscriber')
+            ->addTag('kernel.reset', ['method' => 'reset']));
+        $container->setAlias(SharedVersionMarkerInterface::class, RequestScopedVersionMarker::class)->setPublic(false);
     }
 
     /**
-     * `nowo:routing-kit:storage:copy-to-database` (since 1.21.0), with the Doctrine backend and symfony/console.
+     * `nowo:routing-kit:storage:copy-to-database` and `…:copy-to-filesystem` (since 1.21.0), with the Doctrine backend
+     * and symfony/console.
      *
      * @param array<string, mixed> $config
      */
     private function configureCopyCommand(ContainerBuilder $container, array $config): void
     {
-        if (!$this->usesDoctrine($config) || !class_exists(Command::class)) {
-            return;
+        if (!class_exists(Command::class) || !class_exists(Connection::class) || !class_exists(DoctrineTransactionRunner::class)) {
+            return; // @codeCoverageIgnore
         }
 
-        $lockTimeout = (float) $config['storage']['lock_timeout'];
+        // Also registered with the filesystem backend, so the copy runs BEFORE the switch (the pods never serve empty
+        // tables). CopyCommandsPass drops both commands when the host has no such DBAL connection.
+        $doctrine      = $this->usesDoctrine($config);
+        $connectionId  = sprintf('doctrine.dbal.%s_connection', $config['storage']['doctrine']['connection']);
+        $connection    = new Reference($connectionId);
+        $schema        = $doctrine ? new Reference(RoutingKitSchema::class) : new Definition(RoutingKitSchema::class, [(string) $config['storage']['doctrine']['table_prefix']]);
+        $lockTimeout   = (float) $config['storage']['lock_timeout'];
+        $filePaths     = new Definition(FilesystemRoutePathStorage::class, [$config['storage']['paths_file'], $lockTimeout]);
+        $fileRedirects = new Definition(FilesystemUrlRedirectStorage::class, [$config['url_redirects']['file'], $lockTimeout]);
+        $dbPaths       = new Definition(DoctrineRoutePathStorage::class, [$connection, $schema]);
+        $dbRedirects   = new Definition(DoctrineUrlRedirectStorage::class, [$connection, $schema]);
+        // Before the switch the configured marker is still the file of this host: publish the database one, which the
+        // doctrine backend reads by default once switched.
+        $marker = $doctrine ? new Reference(SharedVersionMarkerInterface::class) : new Definition(DoctrineVersionMarker::class, [$connection, $schema]);
+
         $container->setDefinition(CopyStorageToDatabaseCommand::class, (new Definition(CopyStorageToDatabaseCommand::class, [
-            new Definition(FilesystemRoutePathStorage::class, [$config['storage']['paths_file'], $lockTimeout]),
-            new Definition(FilesystemUrlRedirectStorage::class, [$config['url_redirects']['file'], $lockTimeout]),
-            new Reference(DoctrineRoutePathStorage::class),
-            new Definition(DoctrineUrlRedirectStorage::class, [$this->connectionReference($config), new Reference(RoutingKitSchema::class)]),
-            new Reference(RoutingKitSchema::class),
-            $this->connectionReference($config),
-            new Reference(SharedVersionMarkerInterface::class),
-        ]))->addTag('console.command', ['command' => CopyStorageToDatabaseCommand::NAME]));
+            $filePaths, $fileRedirects, $dbPaths, $dbRedirects, $schema, $connection, $marker,
+        ]))
+            ->addTag('console.command', ['command' => CopyStorageToDatabaseCommand::NAME])
+            ->addTag(CopyCommandsPass::TAG, ['connection' => $connectionId]));
+
+        $container->setDefinition(CopyStorageToFilesystemCommand::class, (new Definition(CopyStorageToFilesystemCommand::class, [
+            $dbPaths, $dbRedirects, $filePaths, $fileRedirects,
+        ]))
+            ->addTag('console.command', ['command' => CopyStorageToFilesystemCommand::NAME])
+            ->addTag(CopyCommandsPass::TAG, ['connection' => $connectionId]));
     }
 
     /**

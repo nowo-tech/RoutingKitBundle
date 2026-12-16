@@ -5,8 +5,14 @@ declare(strict_types=1);
 namespace Nowo\RoutingKitBundle\Tests\Integration\Doctrine;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Driver\Exception as DriverException;
+use Doctrine\DBAL\Exception\TableExistsException;
+use Doctrine\DBAL\Schema\AbstractSchemaManager;
+use Exception;
 use Nowo\RoutingKitBundle\Application\Port\SharedVersionMarkerInterface;
 use Nowo\RoutingKitBundle\Infrastructure\Console\CopyStorageToDatabaseCommand;
+use Nowo\RoutingKitBundle\Infrastructure\Console\CopyStorageToFilesystemCommand;
 use Nowo\RoutingKitBundle\Infrastructure\Doctrine\DoctrineRoutePathStorage;
 use Nowo\RoutingKitBundle\Infrastructure\Doctrine\DoctrineUrlRedirectStorage;
 use Nowo\RoutingKitBundle\Infrastructure\Doctrine\RoutingKitSchema;
@@ -65,8 +71,9 @@ final class CopyStorageToDatabaseCommandTest extends DatabaseTestCase
         self::assertStringContainsString('URL redirects: 0 copied, 1 already in the database.', $display);
         self::assertStringContainsString('Nothing to copy', $display);
         self::assertEquals($before, [$targetPaths->all(), $targetRedirects->all()], 'A second run changes nothing.');
-        self::assertSame($routeVersion, $marker->current(SharedVersionMarkerInterface::ROUTE_TABLE), 'Nothing copied: the markers do not move.');
-        self::assertSame($redirectVersion, $marker->current(SharedVersionMarkerInterface::URL_REDIRECTS));
+        self::assertStringContainsString('Version markers published', $display);
+        self::assertNotSame($routeVersion, $marker->current(SharedVersionMarkerInterface::ROUTE_TABLE), 'Every run publishes the markers, also when nothing was copied.');
+        self::assertNotSame($redirectVersion, $marker->current(SharedVersionMarkerInterface::URL_REDIRECTS));
     }
 
     public function testCreateTablesCreatesTheMissingOnes(): void
@@ -89,5 +96,57 @@ final class CopyStorageToDatabaseCommandTest extends DatabaseTestCase
         foreach ($schema->tables() as $table) {
             $this->connection->executeStatement('DROP TABLE ' . $table);
         }
+    }
+
+    /**
+     * ZLJ-I-3: two pods run --create-tables at once; the one that loses finds the table and goes on.
+     */
+    public function testCreateTablesToleratesATableCreatedMeanwhile(): void
+    {
+        $real    = $this->connection->createSchemaManager();
+        $manager = $this->createStub(AbstractSchemaManager::class);
+        $checks  = 0;
+        $manager->method('tablesExist')->willReturnCallback(static function () use (&$checks): bool {
+            // First look: missing; after the failed CREATE: present (for every table).
+            return ++$checks % 2 === 0;
+        });
+        $connection = $this->createStub(Connection::class);
+        $connection->method('getDatabasePlatform')->willReturn($this->connection->getDatabasePlatform());
+        $connection->method('createSchemaManager')->willReturn($manager);
+        $connection->method('executeStatement')->willThrowException(new TableExistsException(new class('exists') extends Exception implements DriverException {
+            public function getSQLState(): string
+            {
+                return '42S01';
+            }
+        }, null));
+
+        $schema = new RoutingKitSchema();
+        self::assertSame([], $schema->createMissingTables($connection), 'Created by the other pod: nothing created here, no error.');
+        self::assertTrue($real->tablesExist([RoutingKitSchema::PATH_TABLE]));
+    }
+
+    /**
+     * ZLJ-L-5: the way back to the JSON files, idempotent.
+     */
+    public function testCopyToFilesystemIsIdempotent(): void
+    {
+        $paths     = new DoctrineRoutePathStorage($this->connection);
+        $redirects = new DoctrineUrlRedirectStorage($this->connection);
+        $paths->save(new RoutePathDefinition('about', 'en', '/about-us'));
+        $redirects->save((new UrlRedirect())->setSourcePath('/old')->setTargetUrl('/about-us'));
+
+        $filePaths     = new FilesystemRoutePathStorage($this->baseDir . '/back.json');
+        $fileRedirects = new FilesystemUrlRedirectStorage($this->baseDir . '/back-redirects.json');
+        $tester        = new CommandTester(new CopyStorageToFilesystemCommand($paths, $redirects, $filePaths, $fileRedirects));
+
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringContainsString('Route paths: 1 copied, 0 already in the files.', $tester->getDisplay());
+        self::assertStringContainsString('URL redirects: 1 copied, 0 already in the files.', $tester->getDisplay());
+        self::assertSame('/about-us', $filePaths->find('about', 'en')?->path);
+        self::assertSame('/about-us', $fileRedirects->findBySource('/old')?->getTargetUrl());
+
+        self::assertSame(0, $tester->execute([]));
+        self::assertStringContainsString('Nothing to copy: the files already hold every row.', $tester->getDisplay());
+        self::assertCount(1, $filePaths->all());
     }
 }

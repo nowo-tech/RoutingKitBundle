@@ -47,6 +47,16 @@ final readonly class FilesystemVersionMarker implements SharedVersionMarkerInter
         return $version !== '' ? $version : null;
     }
 
+    public function currentAll(array $names): array
+    {
+        $versions = [];
+        foreach ($names as $name) {
+            $versions[$name] = $this->current($name);
+        }
+
+        return $versions;
+    }
+
     public function publish(string $name): string
     {
         if (!is_dir($this->directory) && !@mkdir($this->directory, 0775, true) && !is_dir($this->directory)) {

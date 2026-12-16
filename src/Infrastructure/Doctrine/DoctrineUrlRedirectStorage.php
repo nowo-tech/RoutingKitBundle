@@ -15,11 +15,14 @@ use Nowo\RoutingKitBundle\Storage\StaleVersionException;
 use Nowo\RoutingKitBundle\Storage\UrlRedirectStorageInterface;
 use Nowo\TransactionContract\TransactionRunnerInterface;
 use Nowo\TransactionDoctrine\DoctrineTransactionRunner;
+use Psr\Log\LoggerInterface;
 use RuntimeException;
 use Throwable;
 
 use function bin2hex;
+use function in_array;
 use function is_numeric;
+use function is_scalar;
 use function is_string;
 use function random_bytes;
 use function sprintf;
@@ -45,6 +48,7 @@ final readonly class DoctrineUrlRedirectStorage implements UrlRedirectStorageInt
         private RoutingKitSchema $schema = new RoutingKitSchema(),
         private ?StorageWriteLedger $writeLedger = null,
         ?TransactionRunnerInterface $runner = null,
+        private ?LoggerInterface $logger = null,
     ) {
         $this->runner = $runner ?? DoctrineTransactionRunner::forConnection($connection);
     }
@@ -82,17 +86,31 @@ final readonly class DoctrineUrlRedirectStorage implements UrlRedirectStorageInt
         return null;
     }
 
+    /**
+     * Same rules as the JSON storage: the source path normalised as {@see UrlRedirect::normalizePath()} does, the
+     * status one of {@see UrlRedirect::STATUS_CODES}. A row that breaks them (written by hand or by another tool) is
+     * skipped with a warning, never served.
+     */
     public function enabledMap(): array
     {
-        $rows = $this->connection->fetchAllAssociative('SELECT source_path, target_url, status_code, enabled FROM ' . $this->schema->redirectTable() . ' ORDER BY source_path');
+        $rows = $this->connection->fetchAllAssociative('SELECT id, source_path, target_url, status_code, enabled FROM ' . $this->schema->redirectTable() . ' ORDER BY source_path');
 
         $map = [];
         foreach ($rows as $row) {
-            $source = $row['source_path'] ?? null;
-            $target = $row['target_url'] ?? null;
-            if ((bool) ($row['enabled'] ?? false) && is_string($source) && $source !== '' && is_string($target)) {
-                $map[$source] = ['target' => $target, 'status' => is_numeric($row['status_code'] ?? null) ? (int) $row['status_code'] : 301];
+            if (!(bool) ($row['enabled'] ?? false)) {
+                continue;
             }
+
+            $source = is_string($row['source_path'] ?? null) ? UrlRedirect::normalizePath($row['source_path']) : '';
+            $target = $row['target_url'] ?? null;
+            $status = is_numeric($row['status_code'] ?? null) ? (int) $row['status_code'] : 0;
+            if ($source === '' || !is_string($target) || $target === '' || !in_array($status, UrlRedirect::STATUS_CODES, true)) {
+                $this->logger?->warning('RoutingKit: redirect row "{id}" skipped (invalid source path, target or status code).', ['id' => is_scalar($row['id'] ?? null) ? (string) $row['id'] : '?']);
+
+                continue;
+            }
+
+            $map[$source] = ['target' => $target, 'status' => $status];
         }
 
         return $map;

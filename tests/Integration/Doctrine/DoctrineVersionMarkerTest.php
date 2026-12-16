@@ -4,10 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\RoutingKitBundle\Tests\Integration\Doctrine;
 
-use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Driver\Exception as DriverException;
-use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
-use Exception;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Nowo\RoutingKitBundle\Application\Port\SharedVersionMarkerInterface;
 use Nowo\RoutingKitBundle\Infrastructure\VersionMarker\DoctrineVersionMarker;
 use Nowo\RoutingKitBundle\Tests\Support\TestDatabase;
@@ -37,27 +34,54 @@ final class DoctrineVersionMarkerTest extends DatabaseTestCase
         $other->close();
     }
 
-    public function testConcurrentFirstPublishBecomesAnUpdate(): void
+    /**
+     * ZLJ-I-1: host B inserted the first row while host A's transaction was open. A's first publish meets the key and
+     * must leave its transaction usable (PostgreSQL aborts a transaction on a failed INSERT: 25P02).
+     */
+    public function testFirstPublishInsideAnOpenTransactionMeetsAnotherHostsRow(): void
     {
-        $connection = $this->createMock(Connection::class);
-        // UPDATE finds no row, the INSERT loses the race on the primary key, the second UPDATE wins.
-        $connection->expects(self::exactly(2))->method('executeStatement')->willReturnOnConsecutiveCalls(0, 1);
-        $connection->expects(self::once())->method('insert')
-            ->willThrowException(new UniqueConstraintViolationException(new class('dup') extends Exception implements DriverException {
-                public function getSQLState(): string
-                {
-                    return '23000';
-                }
-            }, null));
+        $other = TestDatabase::connect(TestDatabase::params($this->baseDir . '/routing.sqlite'));
+        $hostA = new DoctrineVersionMarker($this->connection);
+
+        $this->connection->beginTransaction();
+        self::assertNull($hostA->current(SharedVersionMarkerInterface::ROUTE_TABLE));
+        if ($this->connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            // SQLite has one writer: host B's row is there before A writes.
+            $this->connection->rollBack();
+            (new DoctrineVersionMarker($other))->publish(SharedVersionMarkerInterface::ROUTE_TABLE);
+            $this->connection->beginTransaction();
+        } else {
+            (new DoctrineVersionMarker($other))->publish(SharedVersionMarkerInterface::ROUTE_TABLE);
+        }
+
+        $mine = $hostA->publish(SharedVersionMarkerInterface::ROUTE_TABLE);
+        self::assertSame(1, (int) $this->connection->fetchOne('SELECT COUNT(*) FROM routing_kit_version'), 'The transaction is still usable.');
+        $this->connection->commit();
+
+        self::assertSame($mine, (new DoctrineVersionMarker($other))->current(SharedVersionMarkerInterface::ROUTE_TABLE));
+        self::assertSame(
+            [SharedVersionMarkerInterface::ROUTE_TABLE => $mine, SharedVersionMarkerInterface::URL_REDIRECTS => null],
+            $hostA->currentAll([SharedVersionMarkerInterface::ROUTE_TABLE, SharedVersionMarkerInterface::URL_REDIRECTS]),
+        );
+        $other->close();
+    }
+
+    public function testPublishRunsInTheTransactionRunner(): void
+    {
         $runner = new class implements TransactionRunnerInterface {
+            public int $runs = 0;
+
             public function run(callable $operation): mixed
             {
+                ++$this->runs;
+
                 return $operation();
             }
         };
 
-        $version = (new DoctrineVersionMarker($connection, runner: $runner))->publish(SharedVersionMarkerInterface::ROUTE_TABLE);
+        $version = (new DoctrineVersionMarker($this->connection, runner: $runner))->publish(SharedVersionMarkerInterface::URL_REDIRECTS);
 
         self::assertSame(32, strlen($version));
+        self::assertSame(1, $runner->runs);
     }
 }

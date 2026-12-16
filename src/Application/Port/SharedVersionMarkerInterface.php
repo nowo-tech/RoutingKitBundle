@@ -32,7 +32,18 @@ interface SharedVersionMarkerInterface
     public function current(string $name): ?string;
 
     /**
-     * Stores a new random version under that name and returns it.
+     * The versions of several markers in one read (one query, one cache round trip): name => version or null.
+     *
+     * @param list<string> $names
+     *
+     * @return array<string, string|null>
+     *
+     * @phpstan-impure
+     */
+    public function currentAll(array $names): array;
+
+    /**
+     * Stores a new random version (32 lowercase hex characters) under that name and returns it.
      */
     public function publish(string $name): string;
 }

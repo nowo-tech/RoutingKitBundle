@@ -12,6 +12,7 @@ use Nowo\RoutingKitBundle\Model\TrailingSlashStyle;
 use Nowo\RoutingKitBundle\Routing\DbRouteLoader;
 use Nowo\RoutingKitBundle\Routing\PublicPathResolver;
 use Nowo\RoutingKitBundle\Storage\FilesystemRoutePathStorage;
+use Nowo\RoutingKitBundle\Storage\RoutePathStorageInterface;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 
@@ -233,6 +234,75 @@ PHP);
         $this->expectExceptionMessage('Do not add the RoutingKit loader twice.');
 
         $loader->load('.', 'nowo_routing_kit');
+    }
+
+    /**
+     * ZLJ-M-1: a storage failure must not leave the loader "already loaded" for the rest of the worker's life.
+     */
+    public function testFailedLoadCanBeRetried(): void
+    {
+        $file = new FilesystemRoutePathStorage($this->file);
+        $file->save(new RoutePathDefinition('app_about', 'en', '/about'));
+        $storage = new class($file) implements RoutePathStorageInterface {
+            public int $failures = 1;
+
+            public function __construct(private readonly RoutePathStorageInterface $inner)
+            {
+            }
+
+            public function all(): array
+            {
+                if ($this->failures > 0) {
+                    --$this->failures;
+
+                    throw new RuntimeException('database down');
+                }
+
+                return $this->inner->all();
+            }
+
+            public function find(string $routeName, string $locale): ?RoutePathDefinition
+            {
+                return $this->inner->find($routeName, $locale);
+            }
+
+            public function findById(string $id): ?RoutePathDefinition
+            {
+                return $this->inner->findById($id);
+            }
+
+            public function findByRouteName(string $routeName): array
+            {
+                return $this->inner->findByRouteName($routeName);
+            }
+
+            public function save(RoutePathDefinition $definition): RoutePathDefinition
+            {
+                return $this->inner->save($definition);
+            }
+
+            public function delete(string $id): void
+            {
+                $this->inner->delete($id);
+            }
+
+            public function replaceAll(array $definitions): array
+            {
+                return $this->inner->replaceAll($definitions);
+            }
+        };
+
+        $locales = new ConfigurableLocaleProvider('en', ['en']);
+        $loader  = new DbRouteLoader($storage, $locales, new PublicPathResolver($file, $locales), new RoutableControllerDiscovery([$this->dir]));
+
+        try {
+            $loader->load('.', 'nowo_routing_kit');
+            self::fail('The first load fails.');
+        } catch (RuntimeException $failure) {
+            self::assertSame('database down', $failure->getMessage());
+        }
+
+        self::assertSame('/about', $loader->load('.', 'nowo_routing_kit')->get('app_about.en')?->getPath(), 'The next load serves the routes.');
     }
 
     public function testResetAllowsReloadingAfterPathChange(): void

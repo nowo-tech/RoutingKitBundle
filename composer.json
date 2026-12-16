@@ -74,6 +74,10 @@
         "twig/twig": "^3.12",
         "vincentlanglet/twig-cs-fixer": "^4.1"
     },
+    "conflict": {
+        "doctrine/dbal": "<3.8.2",
+        "nowo-tech/transaction-doctrine": "<1.10"
+    },
     "suggest": {
         "symfony/twig-bundle": "Required to render the routing CRUD panel",
         "symfony/translation": "Required for |trans in panel templates",

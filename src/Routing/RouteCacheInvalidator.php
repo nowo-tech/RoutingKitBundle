@@ -84,16 +84,14 @@ final class RouteCacheInvalidator
         try {
             $this->clearCompiledRoutes();
             $version = $this->publishVersion();
-            // @igor-ignore - Per-worker route version tracking; synchronized via the shared version marker.
-            $this->appliedVersion = $version;
-            // @igor-ignore - Per-worker route version tracking; synchronized via the shared version marker.
-            $this->versionKnown = true;
             $this->resetRouter();
 
             if ($this->router instanceof WarmableInterface) {
                 $this->router->warmUp($this->cacheDir);
             }
             $this->writeApplied($version);
+            // Recorded only once the routes were rebuilt: a failed rebuild is retried on the next request.
+            $this->markApplied($version);
         } finally {
             $this->unlock($lock);
         }
@@ -116,17 +114,15 @@ final class RouteCacheInvalidator
         $current = $this->readVersion();
 
         if (!$this->versionKnown) {
-            // @igor-ignore - Per-worker route version tracking; synchronized via the shared version marker.
-            $this->versionKnown = true;
-            // @igor-ignore - Per-worker route version tracking; synchronized via the shared version marker.
-            $this->appliedVersion = $current;
-
             if ($current === null || $this->readApplied() === $current) {
+                $this->markApplied($current);
+
                 return false;
             }
 
             $this->syncCompiledRoutes($current);
             $this->resetRouter();
+            $this->markApplied($current);
 
             return true;
         }
@@ -135,13 +131,23 @@ final class RouteCacheInvalidator
             return false;
         }
 
-        // @igor-ignore - Per-worker route version tracking; synchronized via the shared version marker.
-        $this->appliedVersion = $current;
-        $this->syncCompiledRoutes($current);
+        // A rebuild that throws (storage down) leaves the applied version as it was: the next request retries it.
+        if ($current !== null) {
+            $this->syncCompiledRoutes($current);
+        }
         $this->resetRouter();
+        $this->markApplied($current);
         $this->logger?->info('RoutingKit: route table changed in another worker, router state reset.');
 
         return true;
+    }
+
+    private function markApplied(?string $version): void
+    {
+        // @igor-ignore - Per-worker route version tracking; synchronized via the shared version marker.
+        $this->appliedVersion = $version;
+        // @igor-ignore - Per-worker route version tracking; synchronized via the shared version marker.
+        $this->versionKnown = true;
     }
 
     /**
@@ -161,12 +167,8 @@ final class RouteCacheInvalidator
      * Rebuilds the compiled router files of this cache directory when they were built from another version than
      * $version. One worker rebuilds under the lock; the others wait for it and find them current.
      */
-    private function syncCompiledRoutes(?string $version): void
+    private function syncCompiledRoutes(string $version): void
     {
-        if ($version === null) {
-            return;
-        }
-
         $lock = $this->lock();
 
         try {

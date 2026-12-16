@@ -90,6 +90,33 @@ final class RoutePathsSharedStorageTest extends TestCase
         }
     }
 
+    /**
+     * ZLJ-M-1: the database fails while pod B rebuilds its routes. That request fails; the next one, with the database
+     * back, serves the edit (the worker is never stuck on "Do not add the RoutingKit loader twice").
+     */
+    public function testFailedRebuildIsRetriedOnTheNextRequest(): void
+    {
+        $row = $this->paths('A')->save(new RoutePathDefinition('rk_shared_page', 'en', '/hello'));
+        self::assertSame('page:en', $this->request('B', 'GET', '/hello')->getContent());
+
+        $current = $this->paths('A')->findById((string) $row->id);
+        self::assertInstanceOf(RoutePathDefinition::class, $current);
+        $this->paths('A')->save(new RoutePathDefinition('rk_shared_page', 'en', '/bonjour', id: $row->id, version: $current->version));
+        $this->manager('A');
+
+        $admin = TestDatabase::connect(TestDatabase::params($this->baseDir . '/shared.sqlite'));
+        $admin->executeStatement('ALTER TABLE routing_kit_path RENAME TO routing_kit_path_away');
+        try {
+            self::assertSame(500, $this->request('B', 'GET', '/bonjour')->getStatusCode(), 'The rebuild fails while the table is gone.');
+        } finally {
+            $admin->executeStatement('ALTER TABLE routing_kit_path_away RENAME TO routing_kit_path');
+            $admin->close();
+        }
+
+        self::assertSame('page:en', $this->request('B', 'GET', '/bonjour')->getContent(), 'The next request rebuilds and serves the edit.');
+        self::assertSame(404, $this->request('B', 'GET', '/hello')->getStatusCode());
+    }
+
     public function testRedirectIsVisibleToAnotherKernel(): void
     {
         $this->paths('A')->save(new RoutePathDefinition('rk_shared_page', 'en', '/hello'));

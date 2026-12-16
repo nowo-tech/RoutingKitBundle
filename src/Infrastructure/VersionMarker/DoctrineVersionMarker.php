@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace Nowo\RoutingKitBundle\Infrastructure\VersionMarker;
 
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Nowo\RoutingKitBundle\Application\Port\SharedVersionMarkerInterface;
+use Nowo\RoutingKitBundle\Infrastructure\Doctrine\PlatformUpsert;
 use Nowo\RoutingKitBundle\Infrastructure\Doctrine\RoutingKitSchema;
 use Nowo\TransactionContract\TransactionRunnerInterface;
 use Nowo\TransactionDoctrine\DoctrineTransactionRunner;
 
+use function array_key_exists;
 use function bin2hex;
 use function is_string;
 use function random_bytes;
@@ -20,9 +21,9 @@ use function random_bytes;
  * primary-key query per call. Shared by every host that uses the same database; prefer the cache pool adapter when the
  * extra query per request matters.
  *
- * publish() is one conditional write in the bundle's transaction runner: an UPDATE, and an INSERT when the row does not
- * exist yet (a concurrent first insert is caught on the primary key and becomes the UPDATE). A lock conflict surfaces as
- * a TransientStorageFailure. Stateless.
+ * publish() is one upsert statement in the bundle's transaction runner ({@see PlatformUpsert}: `ON CONFLICT DO UPDATE`
+ * on PostgreSQL / SQLite, `ON DUPLICATE KEY UPDATE` on MySQL / MariaDB), so a concurrent first publish never aborts the
+ * transaction. A lock conflict surfaces as a TransientStorageFailure. Stateless.
  */
 final readonly class DoctrineVersionMarker implements SharedVersionMarkerInterface
 {
@@ -43,22 +44,34 @@ final readonly class DoctrineVersionMarker implements SharedVersionMarkerInterfa
         return is_string($value) && $value !== '' ? $value : null;
     }
 
+    /**
+     * One query for every name (the table holds one row per marker).
+     */
+    public function currentAll(array $names): array
+    {
+        $versions = [];
+        foreach ($names as $name) {
+            $versions[$name] = null;
+        }
+
+        foreach ($this->connection->fetchAllAssociative('SELECT name, version FROM ' . $this->schema->versionTable()) as $row) {
+            $name    = $row['name'] ?? null;
+            $version = $row['version'] ?? null;
+            if (is_string($name) && array_key_exists($name, $versions) && is_string($version) && $version !== '') {
+                $versions[$name] = $version;
+            }
+        }
+
+        return $versions;
+    }
+
     public function publish(string $name): string
     {
         $version = bin2hex(random_bytes(16));
         $table   = $this->schema->versionTable();
 
         $this->runner->run(function () use ($table, $name, $version): void {
-            if ($this->connection->executeStatement('UPDATE ' . $table . ' SET version = ? WHERE name = ?', [$version, $name]) > 0) {
-                return;
-            }
-
-            try {
-                $this->connection->insert($table, ['name' => $name, 'version' => $version]);
-            } catch (UniqueConstraintViolationException) {
-                // Inserted by a concurrent first publish: this one wins with an UPDATE.
-                $this->connection->executeStatement('UPDATE ' . $table . ' SET version = ? WHERE name = ?', [$version, $name]);
-            }
+            PlatformUpsert::execute($this->connection, $table, ['name' => $name], ['version' => $version]);
         });
 
         return $version;

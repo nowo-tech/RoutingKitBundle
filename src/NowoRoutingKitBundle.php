@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Nowo\RoutingKitBundle;
 
+use Nowo\RoutingKitBundle\DependencyInjection\Compiler\CopyCommandsPass;
 use Nowo\RoutingKitBundle\DependencyInjection\Compiler\CsrfProtectionPass;
 use Nowo\RoutingKitBundle\DependencyInjection\Compiler\PanelAccessGuardPass;
 use Nowo\RoutingKitBundle\DependencyInjection\Compiler\SeoKitBridgePass;
@@ -24,6 +25,7 @@ final class NowoRoutingKitBundle extends Bundle
         $container->addCompilerPass(new SeoKitBridgePass());
         $container->addCompilerPass(new PanelAccessGuardPass());
         $container->addCompilerPass(new CsrfProtectionPass());
+        $container->addCompilerPass(new CopyCommandsPass());
     }
 
     public function getContainerExtension(): ?ExtensionInterface

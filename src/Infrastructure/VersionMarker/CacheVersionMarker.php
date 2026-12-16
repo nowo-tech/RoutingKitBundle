@@ -8,6 +8,7 @@ use Nowo\RoutingKitBundle\Application\Port\SharedVersionMarkerInterface;
 use Psr\Cache\CacheItemPoolInterface;
 use RuntimeException;
 
+use function array_keys;
 use function bin2hex;
 use function is_string;
 use function preg_match;
@@ -36,6 +37,27 @@ final readonly class CacheVersionMarker implements SharedVersionMarkerInterface
         $value = $item->isHit() ? $item->get() : null;
 
         return is_string($value) && $value !== '' ? $value : null;
+    }
+
+    public function currentAll(array $names): array
+    {
+        $keys = [];
+        foreach ($names as $name) {
+            $keys[$this->key($name)] = $name;
+        }
+
+        $versions = [];
+        foreach ($names as $name) {
+            $versions[$name] = null;
+        }
+        foreach ($this->pool->getItems(array_keys($keys)) as $key => $item) {
+            $value = $item->isHit() ? $item->get() : null;
+            if (isset($keys[$key]) && is_string($value) && $value !== '') {
+                $versions[$keys[$key]] = $value;
+            }
+        }
+
+        return $versions;
     }
 
     public function publish(string $name): string

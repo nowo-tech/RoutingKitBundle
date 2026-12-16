@@ -173,6 +173,46 @@ final class RouteCacheInvalidatorTest extends TestCase
         self::assertSame(5, $router->resets);
     }
 
+    /**
+     * ZLJ-M-1: a rebuild that fails (database down) is retried on the next request, never recorded as applied.
+     */
+    public function testFailedRebuildIsRetriedOnTheNextRequest(): void
+    {
+        $marker                                                      = new InMemoryVersionMarker();
+        $marker->versions[SharedVersionMarkerInterface::ROUTE_TABLE] = 'v-1';
+        $router                                                      = new WarmableRouterForInvalidator();
+        $router->failWarmUps                                         = 1;
+        $invalidator                                                 = new RouteCacheInvalidator($router, $this->cacheDir, null, null, $marker);
+
+        try {
+            $invalidator->refreshIfStale();
+            self::fail('The first rebuild fails.');
+        } catch (RuntimeException $failure) {
+            self::assertSame('storage down', $failure->getMessage());
+        }
+        self::assertTrue($invalidator->refreshIfStale(), 'The next request rebuilds.');
+        self::assertSame('v-1', file_get_contents($this->cacheDir . '/' . RouteCacheInvalidator::APPLIED_FILE));
+
+        $marker->versions[SharedVersionMarkerInterface::ROUTE_TABLE] = 'v-2';
+        $router->failWarmUps                                         = 1;
+        try {
+            $invalidator->refreshIfStale();
+            self::fail('The rebuild of v-2 fails.');
+        } catch (RuntimeException) {
+        }
+        self::assertTrue($invalidator->refreshIfStale(), 'Still stale after the failure: retried.');
+        self::assertFalse($invalidator->refreshIfStale());
+        self::assertSame('v-2', file_get_contents($this->cacheDir . '/' . RouteCacheInvalidator::APPLIED_FILE));
+
+        $router->failWarmUps = 1;
+        try {
+            $invalidator->invalidate();
+            self::fail('The local rebuild fails.');
+        } catch (RuntimeException) {
+        }
+        self::assertTrue($invalidator->refreshIfStale(), 'The version published before the failed rebuild is applied on the next request.');
+    }
+
     public function testInvalidatePublishesThroughTheMarker(): void
     {
         $marker      = new InMemoryVersionMarker();
@@ -277,6 +317,8 @@ final class WarmableRouterForInvalidator implements RouterInterface, WarmableInt
      */
     public array $warmUps = [];
 
+    public int $failWarmUps = 0;
+
     private RequestContext $context;
 
     public function __construct()
@@ -317,6 +359,11 @@ final class WarmableRouterForInvalidator implements RouterInterface, WarmableInt
 
     public function warmUp(string $cacheDir, ?string $buildDir = null): array
     {
+        if ($this->failWarmUps > 0) {
+            --$this->failWarmUps;
+
+            throw new RuntimeException('storage down');
+        }
         $this->warmUps[] = $cacheDir;
 
         return [];
@@ -392,6 +439,20 @@ final class InMemoryVersionMarker implements SharedVersionMarkerInterface
         }
 
         return $this->versions[$name] ?? null;
+    }
+
+    public function currentAll(array $names): array
+    {
+        if ($this->fail) {
+            throw new RuntimeException('marker down');
+        }
+
+        $versions = [];
+        foreach ($names as $name) {
+            $versions[$name] = $this->versions[$name] ?? null;
+        }
+
+        return $versions;
     }
 
     public function publish(string $name): string
