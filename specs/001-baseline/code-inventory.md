@@ -2,8 +2,8 @@
 
 **Baseline spec**: [`spec.md`](spec.md)  
 **Package**: `nowo-tech/routing-kit-bundle`  
-**Last audited**: 2026-11-25 (1.20.1)  
-**Coverage summary**: **94/94** files under `src/` mapped (see [Coverage summary](#coverage-summary)). PHPUnit line coverage target 100% of included `src/` PHP (optional SeoKit bridge files may be excluded from the coverage denominator when SeoKit is not installed).
+**Last audited**: 2026-12-17 (1.21.0)
+**Coverage summary**: **110/110** files under `src/` mapped (see [Coverage summary](#coverage-summary)). PHPUnit line coverage target 100% of included `src/` PHP (optional SeoKit bridge files may be excluded from the coverage denominator when SeoKit is not installed).
 
 Every production file under `src/` maps to one or more baseline `FR-*` requirements.
 
@@ -176,9 +176,30 @@ Every production file under `src/` maps to one or more baseline `FR-*` requireme
 | `Resources/translations/NowoRoutingKitBundle.de.yaml` | Panel catalogue (German). | FR-18 |
 | `Resources/translations/NowoRoutingKitBundle.nl.yaml` | Panel catalogue (Dutch). | FR-18 |
 
+## Database storage and shared version marker (1.21.0)
+
+| Path | Responsibility | Spec FR-* IDs |
+| --- | --- | --- |
+| `Application/Port/SharedVersionMarkerInterface.php` | Port of the shared route-table / redirect version marker. | FR-26, FR-19 |
+| `DependencyInjection/Compiler/CopyCommandsPass.php` | Registers the storage copy commands when the DBAL connection exists. | FR-26 |
+| `Infrastructure/Console/CopyStorageToDatabaseCommand.php` | Idempotent copy of the JSON files into the database tables. | FR-26 |
+| `Infrastructure/Console/CopyStorageToFilesystemCommand.php` | The way back: database rows into the JSON files. | FR-26 |
+| `Infrastructure/Console/StorageCopier.php` | Shared copy logic (transaction, `--overwrite`, marker publication). | FR-26 |
+| `Infrastructure/Doctrine/DoctrineRoutePathStorage.php` | Route-path storage on DBAL with optimistic version. | FR-26, FR-24 |
+| `Infrastructure/Doctrine/DoctrineUrlRedirectStorage.php` | URL-redirect storage on DBAL with optimistic version. | FR-26, FR-24 |
+| `Infrastructure/Doctrine/ExactCollation.php` | Exact (binary) identifier collation per platform. | FR-26 |
+| `Infrastructure/Doctrine/PlatformUpsert.php` | Portable upsert for MySQL, MariaDB, PostgreSQL and SQLite. | FR-26 |
+| `Infrastructure/Doctrine/RoutingKitSchema.php` | Table definitions of the Doctrine backend. | FR-26 |
+| `Infrastructure/Doctrine/RoutingKitSchemaListener.php` | Adds the tables to `doctrine:migrations:diff` with doctrine/orm. | FR-26 |
+| `Infrastructure/VersionMarker/CacheVersionMarker.php` | Version marker in a PSR-6 cache pool. | FR-26, FR-19 |
+| `Infrastructure/VersionMarker/DoctrineVersionMarker.php` | Version marker in a database row. | FR-26, FR-19 |
+| `Infrastructure/VersionMarker/FilesystemVersionMarker.php` | Version marker in a file of `kernel.cache_dir` (default). | FR-26, FR-19 |
+| `Infrastructure/VersionMarker/RequestScopedVersionMarker.php` | Reads the markers once per main request; invalid value reads as no marker. | FR-26, FR-19 |
+| `Storage/StaleVersionException.php` | A stale optimistic save (409 `CONFLICT_001`). | FR-24, FR-26 |
+
 ## Coverage summary
 
-Audit command: `git ls-files src | wc -l` (2026-11-25).
+Audit command: `git ls-files src | wc -l` (2026-12-17).
 
 | Category | Files | Mapped |
 | --- | ---: | ---: |
@@ -197,4 +218,5 @@ Audit command: `git ls-files src | wc -l` (2026-11-25).
 | Twig views | 10 | 10 |
 | URL redirects (`src/Redirect/`, since 1.6.0) | 12 | 12 |
 | Translations | 7 | 7 |
-| **Total production files (`git ls-files src`)** | **94** | **94** |
+| Database storage and shared version marker (1.21.0) | 16 | 16 |
+| **Total production files (`git ls-files src`)** | **110** | **110** |

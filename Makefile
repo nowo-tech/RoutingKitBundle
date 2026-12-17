@@ -6,8 +6,11 @@ COMPOSE_FILE := docker-compose.yml
 COMPOSE_BIN := $(shell docker compose version >/dev/null 2>&1 && echo "docker compose" || echo "docker-compose")
 COMPOSE     := $(COMPOSE_BIN) -f $(COMPOSE_FILE)
 SERVICE_PHP := php
+SERVICE_DB  := db
+# Same MySQL URL as the CI "Databases" job; read by tests/Support/TestDatabase.php (REQ-TEST-005).
+DB_TEST_URL := mysql://root@$(SERVICE_DB):3306/routing_kit?serverVersion=8.4.0&charset=utf8mb4
 
-.PHONY: help up down down-dev build shell install ensure-up test test-coverage coverage-php-percent cs-check cs-fix qa clean release-check release-check-demos demo-smoke composer-sync rector rector-dry phpstan igor update validate assets setup-hooks check-no-cursor-coauthor check-open-prs strip-cursor-coauthor-from-history validate-translations coverage-check check-twig-extra check-no-raw-html-form
+.PHONY: ensure-db help up down down-dev build shell install ensure-up test test-coverage test-with-db test-coverage-with-db coverage-php-percent cs-check cs-fix qa clean release-check release-check-demos demo-smoke composer-sync rector rector-dry phpstan igor update validate assets setup-hooks check-no-cursor-coauthor check-open-prs strip-cursor-coauthor-from-history validate-translations coverage-check check-twig-extra check-no-raw-html-form
 
 help:
 	@echo "Routing Kit Bundle - Development Commands"
@@ -32,6 +35,8 @@ help:
 	@echo "  phpstan       Run PHPStan static analysis"
 	@echo "  igor          Run Igor worker-state audit (REQ-CS-008)"
 	@echo "  validate-translations  YAML syntax + key parity (en/es/it/fr/pt/de/nl)"
+	@echo "  test-with-db  Run the databases test group against MySQL (root compose, profile db)"
+	@echo "  test-coverage-with-db  Same group with text coverage"
 	@echo "  qa            Run all QA checks (cs-check + test)"
 	@echo "  release-check Pre-release: open PRs, Cursor trailer, cs, phpstan, coverage, demos"
 	@echo "  demo-smoke    Demo healthchecks (release-verify)"
@@ -60,10 +65,10 @@ up:
 	@echo "✅ Container ready!"
 
 down:
-	$(COMPOSE) down
+	$(COMPOSE) --profile $(SERVICE_DB) down
 
 down-dev:
-	$(COMPOSE) down --remove-orphans
+	$(COMPOSE) --profile $(SERVICE_DB) down --remove-orphans
 
 shell:
 	$(COMPOSE) exec $(SERVICE_PHP) sh
@@ -89,6 +94,16 @@ test: ensure-up
 test-coverage: ensure-up
 	$(COMPOSE) exec $(SERVICE_PHP) composer test-coverage | tee coverage-php.txt
 	sh .scripts/php-coverage-percent.sh coverage-php.txt
+
+ensure-db: ensure-up
+	@$(COMPOSE) --profile $(SERVICE_DB) up -d --wait $(SERVICE_DB)
+
+# REQ-TEST-005: the "databases" group (Doctrine storages, version marker, copy command, shared-storage tests) against MySQL in the root compose.
+test-with-db: ensure-db
+	$(COMPOSE) exec -T -e ROUTING_KIT_TEST_DATABASE_URL='$(DB_TEST_URL)' $(SERVICE_PHP) vendor/bin/phpunit --no-coverage --group databases
+
+test-coverage-with-db: ensure-db
+	$(COMPOSE) exec -T -e ROUTING_KIT_TEST_DATABASE_URL='$(DB_TEST_URL)' $(SERVICE_PHP) vendor/bin/phpunit --group databases --coverage-text
 
 coverage-check: test-coverage
 	@pct=$$(sed 's/\x1B\[[0-9;]*[A-Za-z]//g' coverage-php.txt | awk '/^[[:space:]]*Lines:[[:space:]]+/ { gsub(/%/, "", $$2); print $$2; exit }'); \
