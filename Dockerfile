@@ -7,7 +7,7 @@ RUN apk add --no-cache \
     bash \
     libzip-dev
 
-RUN docker-php-ext-install -j$(nproc) zip
+RUN docker-php-ext-install -j$(nproc) zip pdo_mysql
 
 # PCOV for code coverage
 RUN apk add --no-cache $PHPIZE_DEPS \

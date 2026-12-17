@@ -137,7 +137,6 @@ make -C demo/symfony8 demo-screenshots   # refreshes docs/images/demo/*.webp
 - [Installation](docs/INSTALLATION.md)
 - [Configuration](docs/CONFIGURATION.md)
 - [Usage](docs/USAGE.md)
-- [Architecture: ports, extension points, Symfony and DDD hosts](docs/ARCHITECTURE.md)
 - [Contributing](docs/CONTRIBUTING.md)
 - [Code of Conduct](CODE_OF_CONDUCT.md)
 - [Changelog](docs/CHANGELOG.md)
@@ -150,6 +149,7 @@ make -C demo/symfony8 demo-screenshots   # refreshes docs/images/demo/*.webp
 
 ### Additional documentation
 
+- [Architecture: ports, extension points, Symfony and DDD hosts](docs/ARCHITECTURE.md)
 - [Customising the admin chrome](docs/USAGE.md#customising-the-admin-chrome) — UiKit layout and theme; no page copies
 - [Templates](docs/TEMPLATES.md) — panel pages → UiKit scaffolds, view models, data blocks (REQ-UI-003)
 - [URL redirects](docs/REDIRECTS.md)
