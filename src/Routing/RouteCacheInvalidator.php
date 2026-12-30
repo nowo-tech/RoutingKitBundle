@@ -327,6 +327,7 @@ final class RouteCacheInvalidator
 
                 $cacheDir = $router->getOption('cache_dir');
                 if (is_string($cacheDir)) {
+                    // @igor-ignore - Only drops Symfony's per-process compiled routes, so stale ones are not served; no request data.
                     unset(self::$cache[$cacheDir . '/url_matching_routes.php'], self::$cache[$cacheDir . '/url_generating_routes.php']);
                 }
             }, null, Router::class);
