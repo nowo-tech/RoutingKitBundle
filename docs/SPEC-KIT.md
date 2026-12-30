@@ -122,7 +122,7 @@ Every Nowo bundle with Spec Kit must ship:
 
 ```bash
 find src -type f | wc -l
-# Must match code-inventory.md: 53/53 production files for this bundle
+# Must match code-inventory.md: 110/110 production files for this bundle
 ```
 
 When you change product behaviour:
@@ -163,7 +163,7 @@ baseline stale.
 Before merging a PR that changes production code:
 
 - [ ] `specs/001-baseline/code-inventory.md` includes every new/changed file under `src/`
-- [ ] `find src -type f | wc -l` matches the documented **53/53** count, or its updated count
+- [ ] `find src -type f | wc -l` matches the documented **110/110** count, or its updated count
 - [ ] `specs/001-baseline/spec.md` describes behaviour with `FR-*` / `SC-*` IDs
 - [ ] `docs/SPEC-DRIVEN-DEVELOPMENT.md` still accurate
 - [ ] Integrator docs updated if config or public API changed

@@ -4,13 +4,13 @@
 **Status**: Implemented (v1.7.0)  
 **Created**: 2026-10-13  
 **Depends on**: [`000-product-overview`](../000-product-overview/spec.md), [`002-url-redirects`](../002-url-redirects/spec.md)  
-**Upstream request**: symfony-beacon spec 134 FR-010 (kit upstream improvements)
+**Upstream request**: host application spec 134 FR-010 (kit upstream improvements)
 
 ---
 
 ## Summary
 
-Hosts embedding the panel in their own admin (Beacon: Tailwind tokens, page header with actions, `<dialog>` modals, UiKit `row_actions_display`, Stimulus confirmation) copied `panel/base`, `panel/index` and `panel/form` (~190 lines) to change chrome only. This release exposes that chrome as configuration, partial paths, Twig blocks and a small layout contract, and removes the hard-coded English strings. Behaviour (routes, form variables, CSRF, controllers) is untouched.
+Hosts embedding the panel in their own admin (the host application: Tailwind tokens, page header with actions, `<dialog>` modals, UiKit `row_actions_display`, Stimulus confirmation) copied `panel/base`, `panel/index` and `panel/form` (~190 lines) to change chrome only. This release exposes that chrome as configuration, partial paths, Twig blocks and a small layout contract, and removes the hard-coded English strings. Behaviour (routes, form variables, CSRF, controllers) is untouched.
 
 ## User scenarios
 
@@ -34,18 +34,18 @@ Hosts embedding the panel in their own admin (Beacon: Tailwind tokens, page head
 ## Success criteria
 
 - **SC-001** `PanelDefaultOutputTest` (8 renders incl. redirects pages) proves default output equals v1.6.0.
-- **SC-002** `PanelChromeHooksTest` renders a Beacon-like host without page copies (classes, partials, modal import, CSP confirmation, layout slots, `@!` override, other locales).
+- **SC-002** `PanelChromeHooksTest` renders a host like that one without page copies (classes, partials, modal import, CSP confirmation, layout slots, `@!` override, other locales).
 - **SC-003** `make release-check` gates green (CS, Rector, PHPStan, Igor, translations, 100 % line coverage, demos).
 
-## Host adoption — symfony-beacon forks (spec 134 FR-024)
+## Host adoption — host application forks (spec 134 FR-024)
 
-| Beacon fork | Verdict | How |
+| Host fork | Verdict | How |
 |-------------|---------|-----|
 | `panel/base.html.twig` | **Delete** | `web_ui.ui_kit_assets: false`. |
 | `panel/index.html.twig` | **Delete** | `classes` (`results` keeps `data-testid="routing-kit-definitions-table"`, `badge_yes`/`badge_no`, `th_actions` adds the Actions header, `inline_form`, `delete_form`), `partials.pagination: kit/_pagination.html.twig`, `partials.action_inner`, `import_display: modal` + `partials.modal_shell: kit/routing/_modal_shell.html.twig` (host `<dialog>`, ~8 lines, not a fork) + `modal_*` classes, `show_row_count: false`, `primary_action_last: true`, `delete_confirm_attr` (Stimulus `confirm-submit`). |
 | `panel/form.html.twig` | **Delete** | `form_panel` (keeps `data-testid="routing-kit-definition-form"`), `form_heading`, `form_hint`, `alert`, `form`, `form_actions`; back link via `block('rk_back_link')` in the layout header. |
 | `kit/routing_kit_panel_layout.html.twig` (bridge) | **Stays, +~5 lines** | `rk_page_header_in_layout`, `rk_title_suffix`, `kit_admin_header_actions` from `rk_back_link` + `rk_page_actions`. |
-| `translations/NowoRoutingKitBundle.*.yaml` (host) | **Shrink** | Keys now shipped upstream; keep only Beacon wording that differs (capitalised Yes/No, "Payload JSON", confirmation text). |
+| `translations/NowoRoutingKitBundle.*.yaml` (host) | **Shrink** | Keys now shipped upstream; keep only host wording that differs (capitalised Yes/No, "Payload JSON", confirmation text). |
 
 Accepted deltas: export / clear-cache buttons keep their `form` wrappers with the configured `inline_form` class (same as the fork); the import modal button order (Cancel, Import) matches the fork.
 
