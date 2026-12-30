@@ -84,7 +84,7 @@ Routing Kit Bundle provides **DB-driven (pluggable) locale paths** for Symfony: 
 | SC-01 | PHPUnit covers production PHP under `src/` (optional SeoKit bridge excluded when not installed). |
 | SC-02 | PHPStan level 8 passes with `nowo-tech/phpstan-frankenphp` rulesets. |
 | SC-03 | Demo FrankenPHP app boots; panel and sample `#[Routable]` pages smoke-test. |
-| SC-04 | `code-inventory.md` maps 100% of production files under `src/` (**80/80**, 2026-10-28) to one or more `FR-*` IDs. |
+| SC-04 | `code-inventory.md` maps 100% of production files under `src/` (**110/110**, 2026-12-17) to one or more `FR-*` IDs. |
 | SC-05 | Unit tests prove two workers sharing a cache directory pick up a path change without `kernel.reset` (`WorkerRouteTableSyncTest`). |
 
 ## Validation
