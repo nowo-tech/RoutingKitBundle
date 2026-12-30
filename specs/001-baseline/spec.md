@@ -2,7 +2,8 @@
 
 **Package**: `nowo-tech/routing-kit-bundle`  
 **Last audited**: 2026-09-25  
-**Inventory**: [`code-inventory.md`](code-inventory.md)
+**Inventory**: [`code-inventory.md`](code-inventory.md)  
+**Integrator specification**: [`docs/SPEC-DRIVEN-DEVELOPMENT.md`](../../docs/SPEC-DRIVEN-DEVELOPMENT.md) (integrator docs: [installation](../../docs/INSTALLATION.md), [configuration](../../docs/CONFIGURATION.md), [usage](../../docs/USAGE.md))
 
 ## Overview
 
@@ -41,31 +42,31 @@ Routing Kit Bundle provides **DB-driven (pluggable) locale paths** for Symfony: 
 
 ## User scenarios
 
-### US-01 — Operator creates a path
+### US-01 — Operator creates a path (P1)
 
 **Given** a controller marked `#[Routable(name: 'app_about')]`  
 **When** the operator saves locale `es` with path `/sobre-nosotros` and `with_prefix`  
 **Then** `/es/sobre-nosotros` is registered and canonical for that locale.
 
-### US-02 — Default locale without prefix
+### US-02 — Default locale without prefix (P1)
 
 **Given** locale `en` is default and canonical style is `without_prefix`  
 **When** path `/about` is saved  
 **Then** both `/about` and `/en/about` are reachable; canonical is `/about` when alias mode is `redirect`.
 
-### US-03 — Locale fallback
+### US-03 — Locale fallback (P2)
 
 **Given** only the default-locale row exists for `app_about`  
 **When** a visitor requests the Spanish twin  
 **Then** the default path segment is reused under `/es/…`.
 
-### US-04 — Cache clear
+### US-04 — Cache clear (P1)
 
 **Given** paths were changed in the panel  
 **When** auto-invalidate is enabled (or the operator clicks clear cache)  
 **Then** the Symfony router cache is cleared/warmed, and every FrankenPHP worker that shares the kernel cache directory serves the new table on its next main request (even when the kernel is not reset between requests).
 
-### US-05 — SeoKit bridge
+### US-05 — SeoKit bridge (P3)
 
 **Given** SeoKitBundle is installed and `seo_kit_bridge: true`  
 **When** SeoKit resolves `pagePath(route, locale)`  
@@ -76,6 +77,18 @@ Routing Kit Bundle provides **DB-driven (pluggable) locale paths** for Symfony: 
 - Multisite / host-based routing.
 - Shipping FrankenPHP as a runtime dependency.
 - Mandatory Doctrine ORM (storage is pluggable).
+
+## Key entities
+
+- **`RoutePathDefinition`**: the stored path of one `(routeName, locale)` row, with a version.
+- **`UrlRedirect`**: an operator-managed redirect from an old path to a new path or URL.
+- **Path storage**: the pluggable store of both (filesystem or Doctrine DBAL are shipped).
+
+## Assumptions
+
+- The host application marks the controllers that operators may give paths to with `#[Routable]`.
+- The host application restricts the panel path with Symfony Security; the bundle does not ship authentication.
+- Instances that must see the same paths share the storage, and workers of one host share the kernel cache directory.
 
 ## Success criteria
 

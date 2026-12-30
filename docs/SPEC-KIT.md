@@ -11,6 +11,7 @@ defines product behaviour and REQ-* traceability, and the normative baseline und
 
 ## Table of contents
 
+- [Purpose](#purpose)
 - [What Spec Kit adds](#what-spec-kit-adds)
 - [Prerequisites — install Specify CLI](#prerequisites--install-specify-cli)
 - [Initialize Spec Kit in this repository](#initialize-spec-kit-in-this-repository)
