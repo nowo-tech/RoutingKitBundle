@@ -18,6 +18,7 @@ This document describes how the Routing Kit Bundle demo runs under **FrankenPHP*
   - [2. PHP / Twig (production)](#2-php--twig-production)
   - [3. Build and run (production)](#3-build-and-run-production)
 - [Switching classic vs worker (`FRANKENPHP_MODE`)](#switching-classic-vs-worker-frankenphp_mode)
+  - [Worker mode without kernel reset (1.4.5+)](#worker-mode-without-kernel-reset-145)
 - [Useful demo URLs](#useful-demo-urls)
 - [Troubleshooting](#troubleshooting)
   - [Changes to Twig or PHP do not appear on refresh](#changes-to-twig-or-php-do-not-appear-on-refresh)
