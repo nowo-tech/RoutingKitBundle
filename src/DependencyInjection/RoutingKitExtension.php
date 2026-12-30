@@ -64,6 +64,7 @@ use Nowo\RoutingKitBundle\Validation\RoutePathValidator;
 use Nowo\TransactionDoctrine\DoctrineTransactionRunner;
 use Psr\Clock\ClockInterface;
 use Symfony\Component\Asset\Package;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\FileLocator;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\DependencyInjection\Argument\TaggedIteratorArgument;
@@ -80,6 +81,7 @@ use function array_unique;
 use function array_values;
 use function class_exists;
 use function is_array;
+use function is_bool;
 use function is_string;
 use function sprintf;
 
@@ -261,6 +263,7 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
     {
         $configuration = new Configuration();
         $config        = $this->processConfiguration($configuration, $configs);
+        self::assertLiteralBoolean('security.allow_unauthenticated', $config['security']['allow_unauthenticated']);
 
         $container->setParameter('nowo.routing_kit.enabled', $config['enabled']);
         $container->setParameter('nowo.routing_kit.default_locale', $config['default_locale']);
@@ -290,7 +293,7 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
         $container->setParameter('nowo.routing_kit.security', $config['security']);
         $container->setParameter('nowo.routing_kit.security.access_roles', array_values($config['security']['access_roles']));
         $container->setParameter('nowo.routing_kit.security.access_checker', $config['security']['access_checker']);
-        $container->setParameter('nowo.routing_kit.security.allow_unauthenticated', (bool) $config['security']['allow_unauthenticated']);
+        $container->setParameter('nowo.routing_kit.security.allow_unauthenticated', $config['security']['allow_unauthenticated'] === true);
         $container->setParameter('nowo.routing_kit.auto_invalidate_cache', $config['auto_invalidate_cache']);
         $container->setParameter('nowo.routing_kit.register_unprefixed_default', $config['register_unprefixed_default']);
         $container->setParameter('nowo.routing_kit.redirects', $config['redirects']);
@@ -309,7 +312,7 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
 
         if (
             $config['web_ui']['enabled']
-            && !$config['security']['allow_unauthenticated']
+            && $config['security']['allow_unauthenticated'] !== true
             && !$this->isSecurityBundleAvailable($container)
         ) {
             throw new LogicException('NowoRoutingKitBundle panel requires symfony/security-bundle when security.allow_unauthenticated is false.');
@@ -666,7 +669,7 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
     private function configureManager(ContainerBuilder $container, array $config): void
     {
         $container->getDefinition(RoutePathManager::class)
-            ->setArgument('$autoInvalidateCache', (bool) $config['auto_invalidate_cache'])
+            ->setArgument('$autoInvalidateCache', $config['auto_invalidate_cache'])
             ->setArgument('$maxDefinitions', (int) $config['panel']['max_definitions'])
             ->setArgument('$allowControllerOverride', (bool) $config['panel']['allow_controller_override'])
             ->setArgument('$rejectConflicts', (bool) $config['panel']['reject_conflicts']);
@@ -678,7 +681,7 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
     private function configureLoader(ContainerBuilder $container, array $config): void
     {
         $container->getDefinition(DbRouteLoader::class)
-            ->setArgument('$registerUnprefixedDefault', (bool) $config['register_unprefixed_default'])
+            ->setArgument('$registerUnprefixedDefault', $config['register_unprefixed_default'])
             ->setArgument('$allowControllerOverride', (bool) $config['panel']['allow_controller_override'])
             ->addTag('routing.loader');
     }
@@ -692,7 +695,7 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
         $canonicalPool = $redirects['canonical_cache_pool'] ?? null;
 
         $container->getDefinition(CanonicalRedirectSubscriber::class)
-            ->setArgument('$enabled', (bool) $redirects['canonical_enabled'])
+            ->setArgument('$enabled', $redirects['canonical_enabled'])
             ->setArgument('$redirectStatus', (int) $redirects['canonical_status'])
             ->setArgument('$cache', is_string($canonicalPool) && $canonicalPool !== '' ? new Reference($canonicalPool, ContainerInterface::NULL_ON_INVALID_REFERENCE) : null)
             ->setArgument('$routeTable', new Reference(RouteCacheInvalidator::class, ContainerInterface::NULL_ON_INVALID_REFERENCE))
@@ -701,7 +704,7 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
         $style = CanonicalStyle::tryFrom((string) $redirects['root_canonical_style']) ?? CanonicalStyle::WithoutPrefix;
 
         $container->getDefinition(RootRedirectSubscriber::class)
-            ->setArgument('$enabled', (bool) $redirects['root_enabled'])
+            ->setArgument('$enabled', $redirects['root_enabled'])
             ->setArgument('$homeCanonicalStyle', $style)
             ->setArgument('$homePath', (string) $redirects['root_home_path'])
             ->setArgument('$redirectStatus', (int) $redirects['root_status']);
@@ -725,7 +728,7 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
 
         // Empty access_roles must NOT disable the gate — fail-closed via the access checker.
         $container->getDefinition(PanelAccessGuard::class)
-            ->setArgument('$allowUnauthenticated', (bool) $config['security']['allow_unauthenticated'])
+            ->setArgument('$allowUnauthenticated', $config['security']['allow_unauthenticated'] === true)
             ->setArgument('$roleGateDisabled', false);
 
         $webUi = $config['web_ui'];
@@ -739,7 +742,7 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
             ->setArgument('$urlRedirectsEnabled', (bool) $config['url_redirects']['enabled'])
             ->setArgument('$headerActions', (string) $webUi['header_actions'])
             // Shows panel.role_gate_warning: the in-bundle role check is skipped (AllowAll checker).
-            ->setArgument('$roleGateDisabled', (bool) $config['security']['allow_unauthenticated']);
+            ->setArgument('$roleGateDisabled', $config['security']['allow_unauthenticated'] === true);
 
         $container->getDefinition(RoutingPanelController::class)
             ->setArgument('$pathPrefix', $webUi['path_prefix'])
@@ -749,10 +752,21 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
             ->addTag('controller.service_arguments');
     }
 
+    /**
+     * Options that decide what the container holds: an environment variable is a placeholder string here, so its value is
+     * not known.
+     */
+    private static function assertLiteralBoolean(string $path, mixed $value): void
+    {
+        if (!is_bool($value)) {
+            throw new InvalidConfigurationException(sprintf('"%s.%s" must be a literal true or false (or a %%parameter%% that holds one): it is read while the container is built, so an environment variable such as "%%env(bool:NAME)%%" cannot change it. To set it per environment, use when@<env> or config/packages/<env>/.', Configuration::ALIAS, $path));
+        }
+    }
+
     /** @param array<string, mixed> $security */
     private function registerAccessChecker(ContainerBuilder $container, array $security): void
     {
-        if ($security['allow_unauthenticated']) {
+        if ($security['allow_unauthenticated'] === true) {
             $accessCheckerId = 'nowo.routing_kit.access_checker.allow_all';
             $container->setDefinition($accessCheckerId, new Definition(AllowAllRoutingKitAccessChecker::class));
             $container->setAlias(RoutingKitAccessCheckerInterface::class, $accessCheckerId)->setPublic(false);

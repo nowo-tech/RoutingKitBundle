@@ -67,6 +67,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`security.allow_unauthenticated` takes a literal value.** It is read while the container is built, so the value of an
+  environment variable (`%env(bool:NAME)%`) was not taken into account. The build now stops with a message that names the
+  option. A literal, or a `%parameter%` that holds a literal, works as before. See [UPGRADING](UPGRADING.md#unreleased).
+- **`redirects.canonical_enabled`, `redirects.root_enabled`, `auto_invalidate_cache` and `register_unprefixed_default`** given as
+  an environment variable follow it at run time. Before, they counted as `true`.
+
 ## [1.21.0] - 2026-12-16
 
 ### Added
