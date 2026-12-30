@@ -24,7 +24,7 @@ Root key: `nowo_routing_kit`.
 | `panel.list_page_size` | `50` | Panel lists page size (REQ-PERF-001) |
 | `panel.reject_conflicts` | `true` | Block saves that collide on public paths |
 | `panel.export_signing_key` | `null` | HMAC key for signed export/import (`null` → `%kernel.secret%`; min **32** chars when set) |
-| `web_ui.enabled` | `true` | Register the admin panel (paths, redirects, import / export). Replaces `panel.enabled` |
+| `web_ui.enabled` | `true` | Register the admin panel (paths, redirects, import / export). Literal value only: `%env(...)%` is refused. Replaces `panel.enabled` |
 | `web_ui.path_prefix` | `/_routing` | Panel URL prefix (`/^/[A-Za-z0-9/_-]+$/`). Replaces `panel.path_prefix` |
 | `web_ui.layout_template` | `null` | Layout the panel scaffolds extend instead of `nowo_ui_kit.layouts.admin` (`null` = UiKit layout). It must render the UiKit canonical blocks; a 1.x layout that only renders `body` is wrapped by a deprecated bridge |
 | `web_ui.templates.<page>` | `{}` | Per-page template override: `index`, `form`, `redirects_index`, `redirects_form`, `redirects_delete` ([TEMPLATES.md](TEMPLATES.md#per-page-overrides)) |
@@ -41,7 +41,7 @@ Root key: `nowo_routing_kit`.
 | `redirects.root_enabled` | `false` | Redirect `/` to default-locale home |
 | `redirects.root_canonical_style` | `without_prefix` | `without_prefix` \| `with_prefix` |
 | `redirects.root_home_path` | `/` | Home path segment (must be a safe public path) |
-| `url_redirects.enabled` | `false` | Opt-in operator URL redirects (listener at priority 33 + panel section `{path_prefix}/redirects`). See [REDIRECTS.md](REDIRECTS.md) |
+| `url_redirects.enabled` | `false` | Opt-in operator URL redirects (listener at priority 33 + panel section `{path_prefix}/redirects`). Literal value only: `%env(...)%` is refused. See [REDIRECTS.md](REDIRECTS.md) |
 | `url_redirects.storage` | `null` | Custom `UrlRedirectStorageInterface` service id (`null` = JSON file) |
 | `url_redirects.file` | `%kernel.project_dir%/var/routing_kit/redirects.json` | JSON file for the default storage |
 | `url_redirects.cache_pool` | `cache.app` | Cache pool for the enabled-redirect map (`null` = storage read once per request) |

@@ -264,6 +264,8 @@ final class RoutingKitExtension extends Extension implements PrependExtensionInt
         $configuration = new Configuration();
         $config        = $this->processConfiguration($configuration, $configs);
         self::assertLiteralBoolean('security.allow_unauthenticated', $config['security']['allow_unauthenticated']);
+        self::assertLiteralBoolean('web_ui.enabled', $config['web_ui']['enabled']);
+        self::assertLiteralBoolean('url_redirects.enabled', $config['url_redirects']['enabled']);
 
         $container->setParameter('nowo.routing_kit.enabled', $config['enabled']);
         $container->setParameter('nowo.routing_kit.default_locale', $config['default_locale']);

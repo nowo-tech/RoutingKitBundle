@@ -126,6 +126,12 @@ when@dev:
             allow_unauthenticated: true # local demos only
 ```
 
+**`web_ui.enabled` (and its alias `panel.enabled`) and `url_redirects.enabled` as environment variables** now stop the
+build too, with `"nowo_routing_kit.web_ui.enabled" must be a literal true or false` (or the name of the other option).
+Until now they counted as `true`: the panel, the operator redirects and their pages stayed on also with the variable at
+`0`. If you meant to turn them off, write `false`; per environment, use `when@<env>`. With NowoUiKitBundle registered, a
+variable or a `%parameter%` in `web_ui.enabled` already stopped the build, with another message.
+
 **Users without the right role get 403 from the panel from now on. Check the route paths and the URL redirects for changes you
 do not know.** Clear and warm up the cache of each environment before you deploy.
 
