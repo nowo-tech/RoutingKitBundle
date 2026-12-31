@@ -3,6 +3,7 @@
 ## Table of contents
 
 - [Unreleased](#unreleased)
+- [To 1.21.1](#to-1211)
 - [To 1.21.0](#to-1210)
 - [To 1.20.2](#to-1202)
 - [To 1.20.1](#to-1201)
@@ -109,6 +110,14 @@
   - [Storage](#storage)
 
 ## Unreleased
+
+## To 1.21.1
+
+From **1.21.0**:
+
+```bash
+composer update nowo-tech/routing-kit-bundle
+```
 
 From **1.21.0**. No database schema change. Nothing to do when the options below are unset, literals or a `%parameter%` that
 holds a literal.
