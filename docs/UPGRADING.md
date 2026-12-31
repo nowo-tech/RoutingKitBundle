@@ -110,6 +110,36 @@
 
 ## Unreleased
 
+From **1.21.0**. No database schema change. Nothing to do when the options below are unset, literals or a `%parameter%` that
+holds a literal.
+
+**`security.allow_unauthenticated` as an environment variable** (`%env(bool:NAME)%`), directly or through a parameter: the
+build now stops with `"nowo_routing_kit.security.allow_unauthenticated" must be a literal true or false`. The option counted as
+`true` whatever the variable said: the panel did not ask your roles or your `security.access_checker`, and showed the banner that
+says so.
+Remove the option, or write the value in the environment that needs it:
+
+```yaml
+when@dev:
+    nowo_routing_kit:
+        security:
+            allow_unauthenticated: true # local demos only
+```
+
+**`web_ui.enabled` (and its alias `panel.enabled`) and `url_redirects.enabled` as environment variables** now stop the
+build too, with `"nowo_routing_kit.web_ui.enabled" must be a literal true or false` (or the name of the other option).
+Until now they counted as `true`: the panel, the operator redirects and their pages stayed on also with the variable at
+`0`. If you meant to turn them off, write `false`; per environment, use `when@<env>`. With NowoUiKitBundle registered, a
+variable or a `%parameter%` in `web_ui.enabled` already stopped the build, with another message.
+
+**Users without the right role get 403 from the panel from now on. Check the route paths and the URL redirects for changes you
+do not know.** Clear and warm up the cache of each environment before you deploy.
+
+**`redirects.canonical_enabled`, `redirects.root_enabled`, `auto_invalidate_cache` and `register_unprefixed_default` as an
+environment variable** now follow the variable at run time. Until now they counted as `true`. The variable must exist in every
+environment; empty text, or text that is not a boolean, counts as `false`. The routes are cached: clear the router cache after
+you change the variable of `register_unprefixed_default`.
+
 ## To 1.21.0
 
 From **1.20.2**:

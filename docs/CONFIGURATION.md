@@ -24,7 +24,7 @@ Root key: `nowo_routing_kit`.
 | `panel.list_page_size` | `50` | Panel lists page size (REQ-PERF-001) |
 | `panel.reject_conflicts` | `true` | Block saves that collide on public paths |
 | `panel.export_signing_key` | `null` | HMAC key for signed export/import (`null` → `%kernel.secret%`; min **32** chars when set) |
-| `web_ui.enabled` | `true` | Register the admin panel (paths, redirects, import / export). Replaces `panel.enabled` |
+| `web_ui.enabled` | `true` | Register the admin panel (paths, redirects, import / export). Literal value only: `%env(...)%` is refused. Replaces `panel.enabled` |
 | `web_ui.path_prefix` | `/_routing` | Panel URL prefix (`/^/[A-Za-z0-9/_-]+$/`). Replaces `panel.path_prefix` |
 | `web_ui.layout_template` | `null` | Layout the panel scaffolds extend instead of `nowo_ui_kit.layouts.admin` (`null` = UiKit layout). It must render the UiKit canonical blocks; a 1.x layout that only renders `body` is wrapped by a deprecated bridge |
 | `web_ui.templates.<page>` | `{}` | Per-page template override: `index`, `form`, `redirects_index`, `redirects_form`, `redirects_delete` ([TEMPLATES.md](TEMPLATES.md#per-page-overrides)) |
@@ -34,14 +34,14 @@ Root key: `nowo_routing_kit`.
 | `web_ui.header_actions` | `buttons` | `buttons`: one button per header action. `page_actions`: the header actions (New, Export, Clear cache, Import; New redirect) are items of UiKit's page-actions menu (split header, no filled primary button); a host compact header reads the same `PageHeader::$actions`. UiKit 2.21+ |
 | `security.access_roles` | `[ROLE_ADMIN]` | At least one role required; **empty** = fail-closed (every panel request is denied). Still firewall the prefix |
 | `security.access_checker` | `null` | Custom `RoutingKitAccessCheckerInterface` service id (`null` = Configurable by roles) |
-| `security.allow_unauthenticated` | `false` | DEV/DEMO only — skip in-bundle role check (AllowAll) and show the **UNSAFE** banner on every panel page; panel requires SecurityBundle when `false` |
+| `security.allow_unauthenticated` | `false` | DEV/DEMO only — skip in-bundle role check (AllowAll) and show the **UNSAFE** banner on every panel page; panel requires SecurityBundle when `false`. Literal `true` or `false`, or a `%parameter%` that holds one: it is read while the container is built, so `%env(bool:NAME)%` is refused. Use `when@dev` or `config/packages/dev/` to set it per environment. |
 | `redirects.canonical_enabled` | `true` | Redirect non-canonical twins |
 | `redirects.canonical_status` | `301` | Redirect status. Only `GET`/`HEAD` are redirected; the query string is kept |
 | `redirects.canonical_cache_pool` | `cache.app` | Cache pool for the resolved canonical/alias path table, keyed by the route-table version (`null` = storage read once per request) |
 | `redirects.root_enabled` | `false` | Redirect `/` to default-locale home |
 | `redirects.root_canonical_style` | `without_prefix` | `without_prefix` \| `with_prefix` |
 | `redirects.root_home_path` | `/` | Home path segment (must be a safe public path) |
-| `url_redirects.enabled` | `false` | Opt-in operator URL redirects (listener at priority 33 + panel section `{path_prefix}/redirects`). See [REDIRECTS.md](REDIRECTS.md) |
+| `url_redirects.enabled` | `false` | Opt-in operator URL redirects (listener at priority 33 + panel section `{path_prefix}/redirects`). Literal value only: `%env(...)%` is refused. See [REDIRECTS.md](REDIRECTS.md) |
 | `url_redirects.storage` | `null` | Custom `UrlRedirectStorageInterface` service id (`null` = JSON file) |
 | `url_redirects.file` | `%kernel.project_dir%/var/routing_kit/redirects.json` | JSON file for the default storage |
 | `url_redirects.cache_pool` | `cache.app` | Cache pool for the enabled-redirect map (`null` = storage read once per request) |
